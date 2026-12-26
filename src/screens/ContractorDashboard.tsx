@@ -1134,7 +1134,7 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
           <Text style={styles.walletLabel}>वॉलेट बैलेंस / नेट पेआउट</Text>
           <Text style={[styles.walletValue, { color: COLORS.accent }]}>₹{walletBalance.toLocaleString('en-IN')}</Text>
           <Text style={styles.walletHint}>
-            {contractor.jobsCompleted || 0} प्रोजेक्ट्स • फीस ₹35 कैश / 5% एस्क्रो कटौती बाद शुद्ध आय
+            {contractor.jobsCompleted || 0} प्रोजेक्ट्स • शुरुआती 30 दिन ₹0 शुल्क (बाद का शुल्क पुष्टि लंबित)
           </Text>
         </View>
       </View>

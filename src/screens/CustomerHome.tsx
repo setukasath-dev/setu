@@ -205,6 +205,36 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
   const [quoteQtyText, setQuoteQtyText] = useState('10');
   const [quoteCityText, setQuoteCityText] = useState('');
   const [quoteNoteText, setQuoteNoteText] = useState('');
+  const [openJobDraft, setOpenJobDraft] = useState<{
+    category: string;
+    title: string;
+    issue: string;
+    locality: string;
+    slot: string;
+    notes: string;
+    startingPrice: number;
+  } | null>(null);
+  const [openJobSubmitting, setOpenJobSubmitting] = useState(false);
+  const [openJobError, setOpenJobError] = useState('');
+  const [lastCreatedJobId, setLastCreatedJobId] = useState<string>('');
+
+  React.useEffect(() => {
+    if (!currentUser) return;
+    try {
+      const raw = safeLocalGet('setu_pending_open_job_draft_v1');
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && parsed.title) {
+        const timer = setTimeout(() => {
+          setOpenJobDraft((prev) => prev || parsed);
+        }, 0);
+        return () => clearTimeout(timer);
+      }
+    } catch {
+      // ignore invalid draft JSON
+    }
+    return undefined;
+  }, [currentUser]);
   const [selectedNeed, setSelectedNeed] = useState<'ALL' | 'QUICK' | 'CONSTRUCTION' | 'WEDDING' | 'MATERIALS'>('ALL');
   const [selectedTierFilter, setSelectedTierFilter] = useState<'ALL' | 'SKILLED_WORKER' | 'TURNKEY_CONTRACTOR' | 'QUICK_LIVE'>(() => {
     const saved = safeSessionGet('setu_home_tier_filter');
@@ -1446,9 +1476,9 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
               {
                 id: 'SERVICES' as const,
                 label: tr(
-                  `कारीगर (${visibleCustomerSkillCategories.length})`,
-                  `Skilled Pros (${visibleCustomerSkillCategories.length})`,
-                  `Karigar (${visibleCustomerSkillCategories.length})`
+                  `${visibleCustomerSkillCategories.length} कौशल श्रेणियाँ`,
+                  `${visibleCustomerSkillCategories.length} skill categories`,
+                  `${visibleCustomerSkillCategories.length} skill categories`
                 ),
                 color: '#2563EB',
               },
@@ -2459,18 +2489,199 @@ export const CustomerHome: React.FC<CustomerHomeProps> = ({
           if (onCloseQuickModalDirectly) onCloseQuickModalDirectly();
         }}
         onDispatchConfirmed={handleQuickDispatch}
-        onPostOpenJob={(service) => {
+        onPostOpenJob={(service, problem) => {
           setShowQuickModal(false);
           if (onCloseQuickModalDirectly) onCloseQuickModalDirectly();
-          setSelectedCategory(service.category || 'all');
-          scrollViewRef.current?.scrollTo({ y: Math.max(0, prosSectionY - 10), animated: true });
-          showAppToast(
-            tr('संबंधित कारीगर दिखाए गए', 'Matching Specialists Filtered', 'Category Pros Dikha Rahe Hain'),
-            tr('आप किसी भी प्रोफाइल कार्ड से सीधे बुक कर सकते हैं।', 'Hire directly from any profile card below.', 'Profile card se book karein.'),
-            'info'
-          );
+          const cleanLoc = (currentLocation || '').split('•')[0].replace(/^[\s,]+|[\s,]+$/g, '').trim();
+          const draft = {
+            category: service.category || 'general',
+            title: `${service.titleEn || service.title} — ${problem || ''}`.trim().slice(0, 120),
+            issue: problem || '',
+            locality: cleanLoc,
+            slot: tr('आज / कल (पसंदीदा समय)', 'Today / Tomorrow (Flexible)', 'Aaj / Kal'),
+            notes: '',
+            startingPrice: Number(service.startingPrice) || 199,
+          };
+          setOpenJobError('');
+          setLastCreatedJobId('');
+          setOpenJobDraft(draft);
+          try {
+            safeLocalSet('setu_pending_open_job_draft_v1', JSON.stringify(draft));
+          } catch {
+            // ignore storage errors
+          }
         }}
       />
+
+      {/* 4B. Real Customer Open Job Quote Editor (Launched from Quick 15m -> Post Open Job for Quotes) */}
+      <PortalDialogBackdrop
+        visible={Boolean(openJobDraft)}
+        onClose={() => {
+          if (!openJobSubmitting) setOpenJobDraft(null);
+        }}
+        maxWidth={560}
+      >
+        <View style={[styles.postModalCard, { width: '100%', maxHeight: '100%', backgroundColor: themeColors.surface }]}>
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            <View style={styles.postModalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.postModalTitle, { color: themeColors.text }]}>
+                  {tr('ओपन जॉब / कोटेशन अनुरोध', 'Post Open Job for Quotes', 'Open Job / Quote Request')}
+                </Text>
+                <Text style={[styles.postModalSub, { color: themeColors.textMuted }]}>
+                  {tr('समीक्षा करें और सबमिट करें — मैचिंग कारीगर आपको कोटेशन देंगे', 'Review details before submitting — matching pros will quote', 'Review karke submit karein — matching pros quote denge')}
+                </Text>
+              </View>
+              <TouchableOpacity accessibilityRole="button" onPress={() => !openJobSubmitting && setOpenJobDraft(null)}>
+                <Ionicons name="close" size={22} color={themeColors.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            {lastCreatedJobId ? (
+              <View style={{ padding: 14, borderRadius: 12, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#6EE7B7', gap: 8 }}>
+                <Text style={{ fontSize: 15, fontWeight: '800', color: '#065F46' }}>
+                  {tr('✓ कोटेशन अनुरोध सफलतापूर्वक पोस्ट हुआ!', '✓ Open Job Posted Successfully!', '✓ Open Job Post Ho Gaya!')}
+                </Text>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#047857' }}>
+                  {tr(`जॉब आईडी: ${lastCreatedJobId}`, `Job ID: ${lastCreatedJobId}`, `Job ID: ${lastCreatedJobId}`)}
+                </Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={[styles.submitPostJobBtn, { backgroundColor: '#059669', marginTop: 4 }]}
+                  onPress={() => {
+                    setOpenJobDraft(null);
+                    setLastCreatedJobId('');
+                  }}
+                >
+                  <Text style={styles.submitPostJobBtnText}>{tr('ठीक है', 'Done', 'Theek Hai')}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : openJobDraft ? (
+              <View style={{ gap: 10 }}>
+                <View>
+                  <Text style={[styles.inputFieldLabel, { color: themeColors.text }]}>
+                    {tr('कार्य शीर्षक / समस्या:', 'Job Title / Issue:', 'Work Title / Issue:')}
+                  </Text>
+                  <TextInput
+                    style={[styles.postTextInput, { minHeight: 42, color: themeColors.text, borderColor: themeColors.cardBorder, backgroundColor: themeColors.surfaceAlt }]}
+                    value={openJobDraft.title}
+                    onChangeText={(v) => setOpenJobDraft((p) => (p ? { ...p, title: v } : p))}
+                    placeholderTextColor="#94A3B8"
+                  />
+                </View>
+
+                <View>
+                  <Text style={[styles.inputFieldLabel, { color: themeColors.text }]}>
+                    {tr('श्रेणी व विज़िट संदर्भ:', 'Category & Reference Fee:', 'Category & Reference Fee:')}
+                  </Text>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: themeColors.textMuted }}>
+                    {openJobDraft.category} • {tr(`विज़िट ₹${openJobDraft.startingPrice} से`, `Visit from ₹${openJobDraft.startingPrice}`, `Visit from ₹${openJobDraft.startingPrice}`)}
+                  </Text>
+                </View>
+
+                <View>
+                  <Text style={[styles.inputFieldLabel, { color: themeColors.text }]}>
+                    {tr('क्षेत्र / मोहल्ला:', 'Locality / Area:', 'Locality / Area:')}
+                  </Text>
+                  <TextInput
+                    style={[styles.postTextInput, { minHeight: 42, color: themeColors.text, borderColor: themeColors.cardBorder, backgroundColor: themeColors.surfaceAlt }]}
+                    value={openJobDraft.locality}
+                    onChangeText={(v) => setOpenJobDraft((p) => (p ? { ...p, locality: v } : p))}
+                    placeholder={tr('अपना इलाका / शहर लिखें', 'Enter locality / city', 'Locality / city likhein')}
+                    placeholderTextColor="#94A3B8"
+                  />
+                </View>
+
+                <View>
+                  <Text style={[styles.inputFieldLabel, { color: themeColors.text }]}>
+                    {tr('पसंदीदा समय:', 'Preferred Slot:', 'Preferred Slot:')}
+                  </Text>
+                  <TextInput
+                    style={[styles.postTextInput, { minHeight: 42, color: themeColors.text, borderColor: themeColors.cardBorder, backgroundColor: themeColors.surfaceAlt }]}
+                    value={openJobDraft.slot}
+                    onChangeText={(v) => setOpenJobDraft((p) => (p ? { ...p, slot: v } : p))}
+                    placeholderTextColor="#94A3B8"
+                  />
+                </View>
+
+                <View>
+                  <Text style={[styles.inputFieldLabel, { color: themeColors.text }]}>
+                    {tr('अतिरिक्त विवरण (वैकल्पिक):', 'Notes / Details (Optional):', 'Notes (Optional):')}
+                  </Text>
+                  <TextInput
+                    style={[styles.postTextInput, { minHeight: 72, color: themeColors.text, borderColor: themeColors.cardBorder, backgroundColor: themeColors.surfaceAlt }]}
+                    value={openJobDraft.notes}
+                    onChangeText={(v) => setOpenJobDraft((p) => (p ? { ...p, notes: v } : p))}
+                    placeholder={tr('समस्या की जानकारी लिखें...', 'Describe the issue, brand, floor, etc.', 'Issue ki jankari likhein...')}
+                    placeholderTextColor="#94A3B8"
+                    multiline
+                  />
+                </View>
+
+                {openJobError ? (
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#DC2626' }}>{openJobError}</Text>
+                ) : null}
+
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  disabled={openJobSubmitting}
+                  style={[styles.submitPostJobBtn, { backgroundColor: themeColors.goldCta, marginTop: 6 }]}
+                  onPress={async () => {
+                    if (!openJobDraft.title.trim()) {
+                      setOpenJobError(tr('कृपया समस्या या कार्य शीर्षक दर्ज करें।', 'Please enter a job title.', 'Job title daalein.'));
+                      return;
+                    }
+                    if (!ApiService.getAuthToken()) {
+                      try {
+                        safeLocalSet('setu_pending_open_job_draft_v1', JSON.stringify(openJobDraft));
+                      } catch {
+                        // ignore
+                      }
+                      setOpenJobError(tr('कोटेशन पोस्ट करने के लिए पहले लॉगिन करें (ड्राफ्ट सुरक्षित रहेगा)।', 'Please login to submit (your draft is saved).', 'Submit karne ke liye login karein.'));
+                      if (onRequestLogin) onRequestLogin();
+                      return;
+                    }
+                    setOpenJobSubmitting(true);
+                    setOpenJobError('');
+                    try {
+                      const res = await ApiService.createJobPost({
+                        postKind: 'CLIENT_WORK',
+                        title: openJobDraft.title.trim(),
+                        category: openJobDraft.category,
+                        description: [openJobDraft.issue, openJobDraft.notes].filter(Boolean).join('\n').trim() || openJobDraft.title.trim(),
+                        city: (currentLocation || '').split(',').slice(-1)[0]?.split('•')[0]?.trim() || 'India',
+                        locality: openJobDraft.locality.trim(),
+                        schedulePreference: openJobDraft.slot.trim(),
+                        budget: null,
+                      });
+                      const createdJobId = res?.job?.id || res?.job?.customId || res?.data?.id || '';
+                      if (res?.success && createdJobId) {
+                        setLastCreatedJobId(String(createdJobId));
+                        try {
+                          safeLocalRemove('setu_pending_open_job_draft_v1');
+                        } catch {
+                          // ignore
+                        }
+                        if (onRefreshBookings) onRefreshBookings();
+                      } else {
+                        setOpenJobError(res?.error || tr('जॉब सेव नहीं हो सका। पुनः प्रयास करें।', 'Could not post job. Please retry.', 'Job save nahi ho saka.'));
+                      }
+                    } finally {
+                      setOpenJobSubmitting(false);
+                    }
+                  }}
+                >
+                  <Text style={[styles.submitPostJobBtnText, { color: '#111827' }]}>
+                    {openJobSubmitting
+                      ? tr('सबमिट हो रहा है...', 'Submitting...', 'Submit ho raha hai...')
+                      : tr('समीक्षा कर पोस्ट करें', 'Submit Open Job', 'Open Job Submit Karein')}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+          </ScrollView>
+        </View>
+      </PortalDialogBackdrop>
 
       {/* 5. Turnkey Mega Contract Modal */}
       {selectedMegaContract && (

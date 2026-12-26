@@ -812,26 +812,27 @@ export const ApiService = {
       }
       if (detQuote.pendingChargesLabelHi) detSummaryLines.push(`📌 ${detQuote.pendingChargesLabelHi}`);
 
+      const isArithOnlyOffline = Boolean(detQuote.arithmeticOnly);
       return {
         success: true,
         engine: 'SETU Deterministic Quote Engine',
         data: {
           unreadable: false,
-          intentMode: 'rate_quote',
-          interactionStage: 'quote_ready',
+          intentMode: isArithOnlyOffline ? 'calculation_only' : 'rate_quote',
+          interactionStage: isArithOnlyOffline ? 'calculation_only' : 'quote_ready',
           tradeCategory: offlineDetMeta.trade,
           replyText: detSummaryLines.join('\n'),
           showMaterialPicker: false,
           productPickerProjectType: offlineDetType,
-          sceneContextPrompt: `${offlineDetMeta.en} quotation in ${safeLoc}`,
+          sceneContextPrompt: isArithOnlyOffline ? '' : `${offlineDetMeta.en} quotation in ${safeLoc}`,
           visualPreviewReady: false,
-          includeThreeWayQuotation: true,
+          includeThreeWayQuotation: !isArithOnlyOffline,
           quotation: { includeQuotation: false },
-          threeWayQuotations: threeWayDet,
+          ...(isArithOnlyOffline ? {} : { threeWayQuotations: threeWayDet }),
           customerBudget: detQuote.budget ?? resolvedBudget ?? null,
           quoteDraftState: rollingDraftState,
           locality: safeLoc,
-          quickReplies: ['केवल कारीगर बुक करें', 'सप्लायर से माल मंगवाएं'],
+          quickReplies: isArithOnlyOffline ? [] : ['केवल कारीगर बुक करें', 'सप्लायर से माल मंगवाएं'],
         },
       };
     }

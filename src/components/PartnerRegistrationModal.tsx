@@ -243,7 +243,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
     initialMatchedDraft?.includesMaterialSupply ?? resolvedIncomingTier === 'TURNKEY_CONTRACTOR'
   );
   const [minProjectBudget, setMinProjectBudget] = useState<string>(
-    initialMatchedDraft?.minProjectBudget || '50000'
+    initialMatchedDraft?.minProjectBudget || ''
   );
   const [customSkillText, setCustomSkillText] = useState(initialMatchedDraft?.customSkillText || '');
   const [selectedTrade, setSelectedTrade] = useState(() => {
@@ -905,7 +905,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
     } else if (currentStep === 2) {
       let moreStep2Err = false;
       if (partnerType === 'CONTRACTOR') {
-        if (partnerTier === 'TURNKEY_CONTRACTOR' && roleMode === 'GIVER') {
+        if (partnerTier === 'TURNKEY_CONTRACTOR' && (roleMode === 'GIVER' || roleMode === 'BOTH')) {
           if (neededWorkersScope.trim().length < 3) {
             errs.neededWorkersScope = pickLang(
               language,
@@ -914,7 +914,8 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
               'Batayein aapko kaunsi team ya karigar chahiye.'
             );
           }
-        } else {
+        }
+        if (!(partnerTier === 'TURNKEY_CONTRACTOR' && roleMode === 'GIVER')) {
           if (!selectedPrimaryModeId) {
             errs.rateMode = pickLang(language, 'कृपया मुख्य दर तरीका चुनें।', 'Select primary rate mode.', 'Rate mode chunein.');
           }
@@ -1127,7 +1128,11 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
       }
     }
 
-    const parsedMinBudget = Math.max(0, parseInt(minProjectBudget.replace(/\D/g, ''), 10) || 0);
+    const parsedMinBudget = minProjectBudget.trim() !== '' ? Math.max(0, parseInt(minProjectBudget.replace(/\D/g, ''), 10) || 0) : 0;
+    const rawRadiusTrimmed = deliveryRadiusKm.trim();
+    const parsedRadiusVal = rawRadiusTrimmed === '' ? NaN : Number(rawRadiusTrimmed);
+    const safeDeliveryRadiusKm = Number.isFinite(parsedRadiusVal) && parsedRadiusVal >= 0 ? Math.min(500, Math.round(parsedRadiusVal)) : 10;
+    const submissionIdempotencyKey = `reg_${partnerTier}_${cleanPhone}_${Date.now()}`;
 
     const turnkeySync = resolveTurnkeyIndustrySync(selectedTurnkeyMainId, selectedTurnkeyId);
     const newPartner = {
@@ -1144,13 +1149,17 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
         partnerTier === 'TURNKEY_CONTRACTOR'
           ? selectedTurnkeyMainId.replace(/^project_/, '') || turnkeySync.industryId
           : undefined,
-      neededWorkersScope: partnerTier === 'TURNKEY_CONTRACTOR' && roleMode === 'GIVER' ? neededWorkersScope.trim() : undefined,
+      neededWorkersScope: partnerTier === 'TURNKEY_CONTRACTOR' && (roleMode === 'GIVER' || roleMode === 'BOTH') ? neededWorkersScope.trim() : undefined,
+      projectBrief: partnerTier === 'TURNKEY_CONTRACTOR' && (roleMode === 'TAKER' || roleMode === 'BOTH') ? workBioText.trim() : undefined,
+      contactMobile: cleanPhone,
+      contactMobileVerified: false,
+      idempotencyKey: submissionIdempotencyKey,
       registrationNumber: registrationNumber.trim().toUpperCase() || undefined,
       tradeLicenseUrl: tradeLicenseUrl || undefined,
       confirmBankAccount: confirmBankAccount.trim() || undefined,
       includesMaterialSupply:
         partnerTier === 'SUPPLIER' ? true : partnerTier === 'TURNKEY_CONTRACTOR' ? includesMaterialSupply : false,
-      minProjectBudget: partnerTier === 'TURNKEY_CONTRACTOR' ? parsedMinBudget || 50000 : 0,
+      minProjectBudget: partnerTier === 'TURNKEY_CONTRACTOR' ? parsedMinBudget : 0,
       category: partnerType === 'VENDOR' ? vendorCategoryId : resolvedCategory,
       supplyCategoryId: partnerType === 'VENDOR' ? vendorCategoryId : undefined,
       services: Array.from(
@@ -1220,7 +1229,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
       teamSize: isTeamThekedar ? Math.max(1, parseInt(teamSize, 10) || 4) : 1,
       hasOwnTools,
       noCriminalRecord,
-      deliveryRadiusKm: Math.max(1, parseInt(deliveryRadiusKm, 10) || 10),
+      deliveryRadiusKm: partnerType === 'VENDOR' ? safeDeliveryRadiusKm : 0,
       minFreeDeliveryAmount: Math.max(0, parseInt(minFreeDeliveryAmount, 10) || 0),
       businessType: partnerType === 'VENDOR' ? supplierBusinessType : undefined,
       workingHours: partnerType === 'VENDOR' ? supplierWorkingHours.trim() : undefined,
@@ -1252,8 +1261,10 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
       clearPartnerDraft();
       setCurrentStep(1);
       const refId =
-        (regResult && typeof regResult === 'object' && (regResult.applicationRefId || regResult.setuId)) ||
-        `SETU-${partnerTier === 'SUPPLIER' ? 'VEN' : partnerTier === 'TURNKEY_CONTRACTOR' ? 'AGN' : 'KRG'}-${Date.now().toString().slice(-6)}`;
+        regResult && typeof regResult === 'object' ? (regResult.applicationRefId || regResult.setuId || '') : '';
+      if (!refId) {
+        return;
+      }
       setSubmittedSuccessInfo({
         applicationRefId: refId,
         setuId: regResult && typeof regResult === 'object' ? regResult.setuId : undefined,
@@ -1816,7 +1827,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                                     </Text>
                                     <TextInput
                                       style={[styles.input, { backgroundColor: themeColors.inputBg, borderColor: themeColors.inputBorder, color: themeColors.text }]}
-                                      placeholder="50000"
+                                      placeholder={pickLang(language, 'ऐच्छिक / चर्चा अनुसार', 'Optional / Negotiable', 'Optional / Discuss karein')}
                                       placeholderTextColor={themeColors.textMuted}
                                       keyboardType="numeric"
                                       value={minProjectBudget}
@@ -2137,7 +2148,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
             {/* ================= STEP 2: RATE / DELIVERY + REAL PHOTOS ================= */}
             {currentStep === 2 && (
               <View style={{ gap: 12 }}>
-                {partnerTier === 'TURNKEY_CONTRACTOR' && roleMode === 'GIVER' ? (
+                {partnerTier === 'TURNKEY_CONTRACTOR' && (roleMode === 'GIVER' || roleMode === 'BOTH') && (
                   <View style={[styles.sectionCard, { backgroundColor: themeColors.surfaceAlt, borderColor: themeColors.cardBorder }]}>
                     <Text style={[styles.sectionCardTitle, { color: themeColors.text }]}>
                       {pickLang(language, 'आपको कैसी टीम हायर करनी है?', 'Hiring Requirement (Client Scope)', 'Aapko Kaunsi Team Chahiye?')}
@@ -2161,7 +2172,8 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                     />
                     {fieldErrors.neededWorkersScope ? <Text style={styles.inlineErrorText}>{fieldErrors.neededWorkersScope}</Text> : null}
                   </View>
-                ) : partnerType === 'CONTRACTOR' ? (
+                )}
+                {partnerTier === 'TURNKEY_CONTRACTOR' && roleMode === 'GIVER' ? null : partnerType === 'CONTRACTOR' ? (
                   <>
                     {/* Compact Experience + Solo/Team Card */}
                     <View style={[styles.sectionCard, { backgroundColor: themeColors.surfaceAlt, borderColor: themeColors.cardBorder }]}>
@@ -2621,7 +2633,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                     📷 {pickLang(
                       language,
                       partnerType === 'VENDOR' ? 'प्रोफाइल व दुकान की फोटो (ऐच्छिक)' : 'सेल्फी व पिछले काम की फोटो (ऐच्छिक)',
-                      partnerType === 'VENDOR' ? 'Logo & Shop Photos (Optional — 3x Orders)' : 'Selfie & Past Work Photos (Optional — 3x Bookings)',
+                      partnerType === 'VENDOR' ? 'Logo & Shop Photos (Optional)' : 'Selfie & Past Work Photos (Optional)',
                       'Profile Selfie & Kaam Ki Photos (Optional)'
                     )}
                   </Text>

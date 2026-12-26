@@ -7,7 +7,16 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const mongoose = require('mongoose');
-const { connectDB, getDbStatus, models } = require('./db');
+const { connectDB, getDbStatus, isLocalFallbackAllowed, models } = require('./db');
+const {
+  normalizeId,
+  normalizeIndianMobile,
+  buildPartnerAdminIndex,
+  resolvePartnerOwnership,
+  getVerifiedSmsPhone,
+} = require('../shared/partnerOwnership');
+const { SETU_FEE_POLICY } = require('../shared/feePolicy');
+const RATE_REFERENCES_JSON = require('../shared/indiaRateReferences.json');
 const {
   createToken,
   createRefreshToken,
@@ -335,18 +344,12 @@ app.use('/uploads', express.static(PUBLIC_UPLOADS_DIR, { setHeaders: staticUploa
 // In-Memory store for active real OTPs: phone -> { otp, expiresAt, attempts, lastRequestedAt }
 const activeOtps = new Map();
 
-// Helper to check DB availability (Ensures seamless operation across cloud MongoDB & serverless local fallback)
+// Helper to check DB availability (FAIL-FAST in production when MongoDB is disconnected!)
 function isDbAvailable() {
   const status = getDbStatus();
-  if (process.env.ALLOW_LOCAL_FALLBACK === 'true') {
-    return true; // Explicitly allowed in offline test mode
-  }
-  if (status.isMongoConnected) {
-    return true;
-  }
-  // Degraded fallback: Vercel /tmp database.json is EPHEMERAL and resets on cold starts.
-  // Configure MONGODB_URI for durable production storage.
-  return true;
+  if (status.isMongoConnected) return true;
+  if (isLocalFallbackAllowed()) return true;
+  return false;
 }
 
 function cleanSecret(val) {
@@ -1391,7 +1394,7 @@ app.use('/api/ai', (_req, res, next) => {
   next();
 });
 
-// 1. Health & Readiness check
+// 1. Minimal Public Health & Readiness check (NO DB host, NO internal error/model/project metadata)
 app.get('/api/health', (req, res) => {
   const dbStatus = getDbStatus();
   const cloudinaryConfigured = Boolean(getCloudinaryConfig());
@@ -1399,27 +1402,53 @@ app.get('/api/health', (req, res) => {
   const smsConfigured = Boolean(rawSmsKey && !/your_fast2sms/i.test(rawSmsKey));
   res.json({
     status: isDbAvailable() ? 'ONLINE' : 'DEGRADED',
-    service: 'SETU Production Hardened Backend REST API',
-    version: '2.0.0',
+    service: 'SETU API',
     timestamp: new Date().toISOString(),
-    database: dbStatus,
+    database: {
+      connected: Boolean(dbStatus.isMongoConnected),
+      engine: dbStatus.engine,
+    },
     storage: {
       cloudinaryConfigured,
-      engine: cloudinaryConfigured
-        ? 'Cloudinary Cloud CDN'
-        : isServerless
-        ? 'Ephemeral /tmp (Configure Cloudinary env vars for permanent media)'
-        : 'Local Disk (/uploads)',
     },
     sms: {
       configured: smsConfigured,
-      provider: smsConfigured ? 'Fast2SMS' : 'Not Configured',
     },
     firebase: {
       configured: Boolean(EXPLICIT_FIREBASE_PROJECT_ID),
-      projectId: FIREBASE_PROJECT_ID,
+    },
+    feePolicy: {
+      version: SETU_FEE_POLICY.version,
+      policyConfirmed: SETU_FEE_POLICY.policyConfirmed,
     },
   });
+});
+
+// 1B. Public Benchmark Rates Reference Summary (never 404s)
+app.get('/api/rates', (req, res) => {
+  try {
+    const cityFilter = asStr(req.query?.city || '', 60).trim().toLowerCase();
+    const rawItems = Array.isArray(RATE_REFERENCES_JSON?.items)
+      ? RATE_REFERENCES_JSON.items
+      : Array.isArray(RATE_REFERENCES_JSON)
+      ? RATE_REFERENCES_JSON
+      : [];
+    const items = cityFilter
+      ? rawItems.filter((it) => !it?.city || String(it.city).toLowerCase().includes(cityFilter))
+      : rawItems;
+    res.json({
+      success: true,
+      count: items.length,
+      note: 'Reference rates only — contractors set their own rates.',
+      feePolicy: {
+        version: SETU_FEE_POLICY.version,
+        policyConfirmed: SETU_FEE_POLICY.policyConfirmed,
+      },
+      data: items.slice(0, 100),
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Rates summary unavailable' });
+  }
 });
 
 // 2. Authentication: Send REAL OTP
@@ -2536,11 +2565,60 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
       return res.status(400).json({ error: 'केवल CONTRACTOR या VENDOR भूमिका ही पंजीकृत की जा सकती है।' });
     }
 
-    const rawPhone = partnerData.phone || (req.user && req.user.phone) || '';
-    const cleanPhone = String(rawPhone).replace(/\D/g, '').slice(-10);
-
-    if (!cleanPhone || cleanPhone.length !== 10) {
+    const rawPhone = partnerData.phone || partnerData.contactMobile || (req.user && req.user.phone) || '';
+    const normContact = normalizeIndianMobile(rawPhone);
+    if (!normContact.ok) {
       return res.status(400).json({ error: 'कृपया 10 अंकों का वैध भारतीय मोबाइल नंबर दर्ज करें।' });
+    }
+    const cleanPhone = normContact.mobile;
+
+    // Env-gated OTP enforcement: when REQUIRE_OTP_FOR_PARTNER_REGISTER='true', require verified session matching phone
+    const requireOtpGate = String(process.env.REQUIRE_OTP_FOR_PARTNER_REGISTER || 'false').toLowerCase() === 'true';
+    if (requireOtpGate) {
+      const authedPhone = req.user && req.user.phone ? String(req.user.phone).replace(/\D/g, '').slice(-10) : '';
+      const isAdmin = req.user && String(req.user.role || '').toUpperCase() === 'ADMIN';
+      if (!req.user) {
+        return res.status(401).json({ error: 'पार्टनर पंजीकरण से पहले OTP सत्यापन अनिवार्य है।' });
+      }
+      if (!isAdmin && (!authedPhone || authedPhone !== cleanPhone)) {
+        return res.status(403).json({ error: 'सत्यापित मोबाइल सत्र इस आवेदन के नंबर से मेल नहीं खाता।' });
+      }
+    }
+
+    const idempotencyKey = asStr(req.headers['x-idempotency-key'] || partnerData.idempotencyKey || '', 120).trim();
+    const isEmailOnlyAuth = Boolean(partnerData.emailAuthOnly || (req.user && !req.user.phone && req.user.email));
+    const loginPhoneForUser = isEmailOnlyAuth ? '' : cleanPhone;
+    const contactMobile = cleanPhone;
+    const contactMobileVerified = Boolean(!isEmailOnlyAuth && req.user && req.user.phone === cleanPhone);
+    const neededWorkersScope = asStr(partnerData.neededWorkersScope || '', 600).trim();
+    const projectBrief = asStr(partnerData.projectBrief || '', 600).trim();
+    const rawRadiusInput = partnerData.deliveryRadiusKm !== undefined && partnerData.deliveryRadiusKm !== ''
+      ? partnerData.deliveryRadiusKm
+      : partnerData.coverageRadiusKm;
+    const parsedRadiusNum = rawRadiusInput !== undefined && rawRadiusInput !== null && String(rawRadiusInput).trim() !== ''
+      ? Number(rawRadiusInput)
+      : NaN;
+    const safeDeliveryRadiusKm = Number.isFinite(parsedRadiusNum) && parsedRadiusNum >= 0 ? Math.min(500, parsedRadiusNum) : 10;
+
+    // Idempotent retry lookup: return already-persisted application instead of duplicating
+    if (idempotencyKey) {
+      const existingKyc = getDbStatus().isMongoConnected
+        ? await models.KycApplication.findOne({ idempotencyKey }).lean()
+        : (readLocalDb().kycApplications || []).find((k) => k.idempotencyKey === idempotencyKey);
+      if (existingKyc) {
+        return res.json({
+          success: true,
+          idempotentReplay: true,
+          pendingAdminApproval: existingKyc.status === 'PENDING',
+          applicationRefId: existingKyc.applicationRefId || existingKyc.customId,
+          kycApplication: {
+            id: existingKyc.customId || existingKyc.id,
+            applicationRefId: existingKyc.applicationRefId || existingKyc.customId,
+            status: existingKyc.status,
+            docNumber: existingKyc.docNumber,
+          },
+        });
+      }
     }
 
     const safeName = asStr(partnerData.name || partnerData.fullName || 'नया पार्टनर', 120).trim();
@@ -2575,7 +2653,11 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
     const partnerPasswordHash = rawPassword ? hashPassword(rawPassword) : '';
 
     const includesMaterialSupply = Boolean(partnerData.includesMaterialSupply || partnerTier === 'TURNKEY_CONTRACTOR');
-    const minProjectBudget = Math.max(0, Number(partnerData.minProjectBudget) || 0);
+    const rawMinBudget = partnerData.minProjectBudget;
+    const parsedMinBudgetNum = rawMinBudget !== undefined && rawMinBudget !== null && String(rawMinBudget).trim() !== ''
+      ? Number(rawMinBudget)
+      : 0;
+    const minProjectBudget = Number.isFinite(parsedMinBudgetNum) && parsedMinBudgetNum > 0 ? Math.round(parsedMinBudgetNum) : 0;
     const prefix = targetRole === 'VENDOR' ? 'VEN' : partnerTier === 'TURNKEY_CONTRACTOR' ? 'ATZ' : 'PRO';
     const randNum = crypto.randomInt(100000, 1000000);
     const setuId = `SETU-${prefix}-${randNum}`;
@@ -2765,17 +2847,22 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
 
     const fullProfileSnapshot = {
       name: safeName,
-      phone: cleanPhone,
+      phone: loginPhoneForUser,
+      contactMobile,
+      contactMobileVerified,
       email: cleanEmail,
       role: targetRole,
       partnerTier,
       roleMode,
+      neededWorkersScope: ['GIVER', 'BOTH'].includes(roleMode) ? neededWorkersScope : '',
+      projectBrief: ['TAKER', 'BOTH'].includes(roleMode) ? projectBrief : '',
       legalEntityType,
       sellerScale,
       industry,
       registrationNumber,
       tradeLicenseUrl,
       applicationRefId,
+      deliveryRadiusKm: safeDeliveryRadiusKm,
       tradeOrShop: safeTradeOrShop,
       category,
       mainCategory: safeMainCategory,
@@ -2817,16 +2904,24 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
     };
 
     if (dbStatus.isMongoConnected) {
-      savedUser = await models.User.findOne({ phone: cleanPhone });
-      if (savedUser && (!req.user || (req.user.role !== 'ADMIN' && req.user.phone !== cleanPhone))) {
+      savedUser = await models.User.findOne(
+        loginPhoneForUser
+          ? { phone: loginPhoneForUser }
+          : (req.user && req.user.userId ? { _id: req.user.userId } : (cleanEmail ? { email: cleanEmail } : { _id: null }))
+      );
+      if (savedUser && (!req.user || (req.user.role !== 'ADMIN' && (loginPhoneForUser ? req.user.phone !== loginPhoneForUser : String(req.user.userId) !== String(savedUser._id))))) {
         return res.status(409).json({
-          error: 'यह मोबाइल नंबर पहले से पंजीकृत है। कृपया पहले OTP से लॉगिन करें।',
+          error: 'यह मोबाइल नंबर या ईमेल पहले से पंजीकृत है। कृपया पहले लॉगिन करें।',
         });
       }
 
       if (!savedUser) {
         savedUser = await models.User.create({
-          phone: cleanPhone,
+          phone: loginPhoneForUser,
+          phoneVerified: Boolean(loginPhoneForUser && req.user && req.user.phone === loginPhoneForUser),
+          contactMobile,
+          contactMobileVerified,
+          idempotencyKey,
           email: cleanEmail,
           passwordHash: partnerPasswordHash,
           name: safeName,
@@ -2954,7 +3049,7 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
             city: asStr(partnerData.city || 'भोपाल', 60).trim(),
             locality: asStr(partnerData.locality || '', 80).trim(),
             pinCode: cleanPinCode,
-            coverageRadiusKm: Number(partnerData.deliveryRadiusKm || partnerData.coverageRadiusKm) || 25,
+            coverageRadiusKm: safeDeliveryRadiusKm,
             workingHours: asStr(partnerData.workingHours || '09:00 AM - 08:30 PM', 80),
             gstin: cleanGstRaw,
             aadhaarNumber: docNumberFormatted,
@@ -2989,7 +3084,7 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
           mrp,
           sellingPrice: basePrice,
           unit: asStr(partnerData.unitLabel || 'प्रति नग / बोरी', 60),
-          bulkOffer: partnerData.deliveryRadiusKm ? `डिलीवरी: ${Number(partnerData.deliveryRadiusKm) || 10} km` : '',
+          bulkOffer: safeDeliveryRadiusKm === 0 ? 'पिकअप केवल (0 km)' : `डिलीवरी: ${safeDeliveryRadiusKm} km`,
           storeName: safeTradeOrShop || `${safeName} ट्रेडर्स`,
           storeDistance: '1.0 km दूर',
           city: asStr(partnerData.city || 'भोपाल', 60).trim(),
@@ -3007,8 +3102,12 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
         role: targetRole,
         partnerTier,
         applicationRefId,
+        idempotencyKey,
         tradeOrShop: `${safeTradeOrShop} (${asStr(partnerData.city || '', 60) || 'India'})`,
-        phone: cleanPhone,
+        phone: loginPhoneForUser,
+        contactMobile,
+        contactMobileVerified,
+        ownershipStatus: 'OK',
         docType: cleanAadhaarRaw ? 'AADHAAR' : cleanGstRaw ? 'GST' : 'PAN',
         docNumber: docNumberFormatted,
         docFilePath: asStr(partnerData.aadhaarDocRef || partnerData.aadhaarPhotoUrl || '', 250),
@@ -3020,17 +3119,25 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
       // Local DB handling
       const localData = readLocalDb();
       if (!localData.users) localData.users = [];
-      const existingUser = localData.users.find((u) => u.phone === cleanPhone);
-      if (existingUser && (!req.user || (req.user.role !== 'ADMIN' && req.user.phone !== cleanPhone))) {
+      const existingUser = localData.users.find((u) =>
+        loginPhoneForUser
+          ? u.phone === loginPhoneForUser
+          : (req.user && req.user.userId && u.id === req.user.userId) || (cleanEmail && u.email === cleanEmail)
+      );
+      if (existingUser && (!req.user || (req.user.role !== 'ADMIN' && (loginPhoneForUser ? req.user.phone !== loginPhoneForUser : req.user.userId !== existingUser.id)))) {
         return res.status(409).json({
-          error: 'यह मोबाइल नंबर पहले से पंजीकृत है। कृपया पहले OTP से लॉगिन करें।',
+          error: 'यह मोबाइल नंबर या ईमेल पहले से पंजीकृत है। कृपया पहले लॉगिन करें।',
         });
       }
 
       if (!existingUser) {
         savedUser = {
           id: `u_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
-          phone: cleanPhone,
+          phone: loginPhoneForUser,
+          phoneVerified: Boolean(loginPhoneForUser && req.user && req.user.phone === loginPhoneForUser),
+          contactMobile,
+          contactMobileVerified,
+          idempotencyKey,
           email: cleanEmail,
           passwordHash: partnerPasswordHash,
           name: safeName,
@@ -3164,7 +3271,7 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
           city: asStr(partnerData.city || '', 60).trim(),
           locality: asStr(partnerData.locality || '', 80).trim(),
           pinCode: cleanPinCode,
-          coverageRadiusKm: Number(partnerData.coverageRadiusKm || partnerData.deliveryRadiusKm) || 25,
+            coverageRadiusKm: safeDeliveryRadiusKm,
           workingHours: asStr(partnerData.workingHours || '09:00 AM - 08:30 PM', 80),
           gstin: cleanGstRaw,
           aadhaarNumber: docNumberFormatted,
@@ -3205,7 +3312,7 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
           minOrderQty: Math.max(1, Number(partnerData.moq) || 1),
           stockQty: Math.max(0, Number(partnerData.stockQty) || 50),
           reservedQty: 0,
-          bulkOffer: partnerData.deliveryRadiusKm ? `डिलीवरी: ${Number(partnerData.deliveryRadiusKm) || 10} km` : '',
+          bulkOffer: safeDeliveryRadiusKm === 0 ? 'पिकअप केवल (0 km)' : `डिलीवरी: ${safeDeliveryRadiusKm} km`,
           storeName: safeTradeOrShop || `${safeName} ट्रेडर्स`,
           storeDistance: '1.0 km दूर',
           city: asStr(partnerData.city || 'भोपाल', 60).trim(),
@@ -3227,8 +3334,12 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
         role: targetRole,
         partnerTier,
         applicationRefId,
+        idempotencyKey,
         tradeOrShop: `${safeTradeOrShop} (${asStr(partnerData.city || '', 60) || 'India'})`,
-        phone: cleanPhone,
+        phone: loginPhoneForUser,
+        contactMobile,
+        contactMobileVerified,
+        ownershipStatus: 'OK',
         docType: cleanAadhaarRaw ? 'AADHAAR' : cleanGstRaw ? 'GST' : 'PAN',
         docNumber: docNumberFormatted,
         docFilePath: asStr(partnerData.aadhaarDocRef || partnerData.aadhaarPhotoUrl || '', 250),
@@ -3285,6 +3396,21 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
         })()
       : null;
 
+    const cleanSupplierObj = savedSupplier
+      ? (() => {
+          const obj = typeof savedSupplier.toObject === 'function' ? savedSupplier.toObject() : { ...savedSupplier };
+          delete obj.bankAccount;
+          delete obj.ifscCode;
+          delete obj.upiId;
+          delete obj.accountHolderName;
+          delete obj.phone;
+          delete obj.contactMobile;
+          delete obj.aadhaarNumber;
+          delete obj.panNumber;
+          return obj;
+        })()
+      : null;
+
     res.json({
       success: true,
       pendingAdminApproval: true,
@@ -3293,7 +3419,7 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
       applicationRefId,
       user: cleanUserObj,
       contractor: cleanContractorObj,
-      supplier: savedSupplier,
+      supplier: cleanSupplierObj,
       material: savedMaterial,
       kycApplication: savedKyc ? { id: savedKyc.customId || savedKyc.id, applicationRefId, status: savedKyc.status, docNumber: savedKyc.docNumber } : null,
       token,
@@ -3325,8 +3451,16 @@ app.get('/api/contractors', async (req, res) => {
         if (rateType === 'दिहाड़ी') query.dailyWageRate = { $gt: 0 };
         else if (rateType === 'ठेका') query.contractUnitRate = { $gt: 0 };
       }
+      const rawLimit = parseInt(String(req.query.limit || '50'), 10);
+      const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, rawLimit) : 50;
+      const rawPage = parseInt(String(req.query.page || '1'), 10);
+      const skip = Number.isFinite(rawPage) && rawPage > 1 ? (rawPage - 1) * limit : 0;
       contractors = await models.Contractor.find(query)
-        .select('-phone -walletBalance -bankAccount -ifscCode -upiId -accountHolderName -aadhaarNumber -panNumber')
+        .select('-phone -contactMobile -idempotencyKey -walletBalance -bankAccount -ifscCode -upiId -accountHolderName -aadhaarNumber -panNumber -tradeLicenseUrl')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .maxTimeMS(5000)
         .lean();
     } else {
       const localData = readLocalDb();
@@ -5039,18 +5173,21 @@ app.post('/api/ai/setu-chat', aiRateLimiter('chat', 25), async (req, res) => {
       (detQuote.laborTotal > 0 || detQuote.materialTotal > 0) &&
       !imageBase64 &&
       !hasActiveSitePhoto &&
-      !/डिज़ाइन|design|मॉडल|model|photo|फोटो/i.test(latestUserMsg)
+      (detQuote.arithmeticOnly || !/डिज़ाइन|design|मॉडल|model|photo|फोटो/i.test(latestUserMsg))
     ) {
       const activePT = detectProjectTypeBackend(latestUserMsg, '', activeProjectType);
-      const detThreeWay = buildBackendThreeWayQuotation({
-        projectType: activePT,
-        projectTitle: (RAW_PROJECT_CONFIGS[activePT] || RAW_PROJECT_CONFIGS.custom).titleHi,
-        dimensionsSummary: detQuote.days > 0 ? `${detQuote.days} दिन / निर्धारित इकाई` : 'निर्धारित इकाई अनुसार',
-        estimatedDuration: detQuote.days > 0 ? `${detQuote.days} कार्य दिवस` : 'स्कोप अनुसार',
-        locality: safeLocality,
-        customerBudget: detQuote.budget,
-        deterministicQuote: detQuote,
-      });
+      const isArithOnly = Boolean(detQuote.arithmeticOnly);
+      const detThreeWay = isArithOnly
+        ? undefined
+        : buildBackendThreeWayQuotation({
+            projectType: activePT,
+            projectTitle: (RAW_PROJECT_CONFIGS[activePT] || RAW_PROJECT_CONFIGS.custom).titleHi,
+            dimensionsSummary: detQuote.days > 0 ? `${detQuote.days} दिन / निर्धारित इकाई` : 'निर्धारित इकाई अनुसार',
+            estimatedDuration: detQuote.days > 0 ? `${detQuote.days} कार्य दिवस` : 'स्कोप अनुसार',
+            locality: safeLocality,
+            customerBudget: detQuote.budget,
+            deterministicQuote: detQuote,
+          });
 
       const lines = [];
       if (detQuote.days > 0 && (detQuote.dailyRate > 0 || detQuote.helperRate > 0)) {
@@ -5067,12 +5204,15 @@ app.post('/api/ai/setu-chat', aiRateLimiter('chat', 25), async (req, res) => {
       if (detQuote.deliveryKnown && detQuote.deliveryCharge > 0) {
         lines.push(`🚚 **डिलीवरी/भाड़ा:** ₹${detQuote.deliveryCharge.toLocaleString('en-IN')}`);
       }
+      if (detQuote.taxAmount > 0) {
+        lines.push(`🧾 **GST (${detQuote.taxPercent}%):** ₹${detQuote.taxAmount.toLocaleString('en-IN')}`);
+      }
       lines.push(`✅ **कुल योग (Revision v${detQuote.revision} • अनुमानित):** **₹${detQuote.grandTotal.toLocaleString('en-IN')}**`);
       if (detQuote.budget !== null) {
         lines.push(
           detQuote.isOverBudget
             ? `⚠️ **बजट स्थिति:** आपका बजट ₹${detQuote.budget.toLocaleString('en-IN')} है (₹${detQuote.overBudgetBy.toLocaleString('en-IN')} बजट से ऊपर)`
-            : `💰 **बजट स्थिति:** बजट ₹${detQuote.budget.toLocaleString('en-IN')} • **शेष राशि ₹${detQuote.remainingBudget.toLocaleString('en-IN')}**`
+            : `💰 **बजट स्थिति:** बजट ₹${detQuote.budget.toLocaleString('en-IN')} • **बचत / शेष राशि ₹${detQuote.remainingBudget.toLocaleString('en-IN')}**`
         );
       }
       lines.push(`📌 ${detQuote.pendingChargesLabelHi}`);
@@ -5082,8 +5222,8 @@ app.post('/api/ai/setu-chat', aiRateLimiter('chat', 25), async (req, res) => {
         engine: 'SETU Unified Quote Engine',
         data: {
           unreadable: false,
-          intentMode: 'rate_quote',
-          interactionStage: 'quote_ready',
+          intentMode: isArithOnly ? 'calculation_only' : 'rate_quote',
+          interactionStage: isArithOnly ? 'calculation_only' : 'quote_ready',
           tradeCategory: (RAW_PROJECT_CONFIGS[activePT] || RAW_PROJECT_CONFIGS.custom).tradeCategory,
           replyText: lines.join('\n'),
           showMaterialPicker: false,
@@ -5092,12 +5232,12 @@ app.post('/api/ai/setu-chat', aiRateLimiter('chat', 25), async (req, res) => {
           textRenderRequired: false,
           inPlaceEditRequired: false,
           quotation: { includeQuotation: false },
-          threeWayQuotations: detThreeWay,
+          ...(isArithOnly ? {} : { threeWayQuotations: detThreeWay }),
           quoteDraftState: mergedQuoteDraftState,
           customerBudget: detQuote.budget,
           locality: safeLocality,
-          quickReplies: ['📋 इसे बुक करें', '➕ डिलीवरी / टैक्स जोड़ें'],
-          websiteAction: 'BOOK_PRO',
+          quickReplies: isArithOnly ? [] : ['📋 इसे बुक करें', '➕ डिलीवरी / टैक्स जोड़ें'],
+          websiteAction: isArithOnly ? undefined : 'BOOK_PRO',
         },
       });
     }
@@ -7030,14 +7170,15 @@ app.get('/api/admin/metrics', requireAuth, requireRole('ADMIN'), async (req, res
     let platformCommissionEarned = 0;
 
     if (getDbStatus().isMongoConnected) {
-      const [allUsers, allBookings, allSupplyOrders, rawKyc, rawDisputes, allContractors, allSuppliers] = await Promise.all([
-        models.User.find().select('setuId name role tradeOrShop phone email avatarUrl location partnerTier contractorId vendorId supplierId idProofUrl kycVerified demo isDemo createdAt').lean(),
+      const [allUsers, allBookings, allSupplyOrders, rawKyc, rawDisputes, allContractors, allSuppliers, allMaterials] = await Promise.all([
+        models.User.find().select('setuId name role tradeOrShop phone phoneVerified contactMobile contactMobileVerified email avatarUrl location partnerTier contractorId vendorId supplierId idProofUrl kycVerified demo isDemo createdAt').lean(),
         models.Booking.find().select('customId grandTotal escrowAdvanceToken contractorPlatformFee isFeeDeducted status demo isDemo customerId contractorId').lean(),
         models.SupplyOrder ? models.SupplyOrder.find().select('customId grandTotal status isDemo').lean() : [],
         models.KycApplication.find().sort({ createdAt: -1 }).limit(100).lean(),
         models.Dispute.find().sort({ createdAt: -1 }).limit(50).lean(),
         models.Contractor.find().lean(),
         models.Supplier ? models.Supplier.find().lean() : [],
+        models.Material ? models.Material.find().select('customId ownerUserId supplierId vendorId moderationStatus').lean() : [],
       ]);
 
       const liveUsers = allUsers.filter((u) => !isDemoRecord(u));
@@ -7051,9 +7192,11 @@ app.get('/api/admin/metrics', requireAuth, requireRole('ADMIN'), async (req, res
       const baseKycList = rawKyc.filter((k) => !isDemoRecord(k));
       disputes = rawDisputes.filter((d) => !isDemoRecord(d));
 
-      const userByPhone = new Map(liveUsers.map((u) => [String(u.phone || ''), u]));
-      const contractorByPhone = new Map(allContractors.filter((c) => !isDemoRecord(c)).map((c) => [String(c.phone || ''), c]));
-      const supplierByPhone = new Map((allSuppliers || []).filter((s) => !isDemoRecord(s)).map((s) => [String(s.phone || ''), s]));
+      const ownershipIndex = buildPartnerAdminIndex({
+        users: liveUsers,
+        contractors: allContractors.filter((c) => !isDemoRecord(c)),
+        suppliers: (allSuppliers || []).filter((s) => !isDemoRecord(s)),
+      });
 
       for (const b of liveBookings) {
         const gt = Number(b.grandTotal) || 0;
@@ -7074,39 +7217,49 @@ app.get('/api/admin/metrics', requireAuth, requireRole('ADMIN'), async (req, res
       }
 
       const registeredPartners = liveUsers.filter((u) => u.role === 'CONTRACTOR' || u.role === 'VENDOR');
-      const existingPhones = new Set(baseKycList.map((k) => k.phone));
+      const existingOwnerUserIds = new Set(baseKycList.map((k) => normalizeId(k.userId)).filter(Boolean));
       for (const p of registeredPartners) {
-        if (!existingPhones.has(p.phone)) {
-          baseKycList.push({
-            _id: p._id.toString(),
-            customId: 'kyc_' + p.setuId,
-            userId: p._id.toString(),
-            name: p.name,
-            role: p.role,
-            tradeOrShop: p.tradeOrShop || (p.role === 'CONTRACTOR' ? 'कुशल कारीगर' : 'दुकानदार'),
-            phone: p.phone,
-            docType: 'AADHAAR',
-            docNumber: p.setuId,
-            docFilePath: p.idProofUrl || '',
-            status: p.kycVerified ? 'APPROVED' : 'PENDING',
-            createdAt: p.createdAt,
-          });
-        }
+        const pid = normalizeId(p._id);
+        if (!pid || existingOwnerUserIds.has(pid)) continue;
+        existingOwnerUserIds.add(pid);
+        baseKycList.push({
+          _id: pid,
+          customId: 'kyc_' + p.setuId,
+          userId: pid,
+          name: p.name,
+          role: p.role,
+          tradeOrShop: p.tradeOrShop || (p.role === 'CONTRACTOR' ? 'कुशल कारीगर' : 'दुकानदार'),
+          phone: p.phone || '',
+          contactMobile: p.contactMobile || '',
+          contactMobileVerified: Boolean(p.contactMobileVerified),
+          docType: 'AADHAAR',
+          docNumber: p.setuId,
+          docFilePath: p.idProofUrl || '',
+          status: p.kycVerified ? 'APPROVED' : 'PENDING',
+          createdAt: p.createdAt,
+        });
       }
 
       kycApplications = baseKycList.map((k) => {
-        const u = userByPhone.get(String(k.phone || '')) || null;
-        const c = contractorByPhone.get(String(k.phone || '')) || null;
-        const s = supplierByPhone.get(String(k.phone || '')) || null;
+        const resolved = resolvePartnerOwnership({ kyc: k, index: ownershipIndex, materials: allMaterials });
+        const u = resolved.user;
+        const c = resolved.contractor;
+        const s = resolved.supplier;
         const snap = k.fullProfileData && typeof k.fullProfileData === 'object' ? k.fullProfileData : {};
         return {
           ...k,
+          ownershipStatus: resolved.status,
+          ownershipReason: resolved.reason || '',
+          contactMobile: k.contactMobile || snap.contactMobile || u?.contactMobile || '',
+          contactMobileVerified: Boolean(k.contactMobileVerified || snap.contactMobileVerified || u?.contactMobileVerified),
           setuId: u?.setuId || snap.setuId || '',
           partnerTier: u?.partnerTier || c?.partnerTier || snap.partnerTier || (k.role === 'VENDOR' ? 'SUPPLIER' : 'SKILLED_WORKER'),
           fullProfileData: {
             ...snap,
             name: snap.name || k.name,
-            phone: snap.phone || k.phone,
+            phone: u?.phone || k.phone || '',
+            contactMobile: k.contactMobile || snap.contactMobile || u?.contactMobile || '',
+            contactMobileVerified: Boolean(k.contactMobileVerified || snap.contactMobileVerified || u?.contactMobileVerified),
             email: snap.email || u?.email || '',
             setuId: u?.setuId || '',
             city: snap.city || c?.city || s?.city || '',
@@ -7114,6 +7267,8 @@ app.get('/api/admin/metrics', requireAuth, requireRole('ADMIN'), async (req, res
             pinCode: snap.pinCode || c?.pinCode || s?.pinCode || '',
             services: snap.services || c?.services || s?.services || (c?.category ? [c.category] : []),
             subCategories: snap.subCategories || c?.subCategories || s?.subCategories || [],
+            neededWorkersScope: snap.neededWorkersScope || c?.neededWorkersScope || '',
+            projectBrief: snap.projectBrief || c?.projectBrief || '',
             experienceYears: snap.experienceYears ?? c?.experienceYears ?? 0,
             bio: snap.bio || c?.bio || '',
             dailyWageRate: snap.dailyWageRate ?? c?.dailyWageRate ?? null,
@@ -7133,6 +7288,8 @@ app.get('/api/admin/metrics', requireAuth, requireRole('ADMIN'), async (req, res
             portfolioPhotos: (Array.isArray(c?.portfolioPhotos) && c.portfolioPhotos.length > 0) ? c.portfolioPhotos : (snap.portfolioPhotos || []),
             shopName: snap.tradeOrShop || s?.shopName || k.tradeOrShop,
             businessType: snap.businessType || s?.businessType || '',
+            deliveryRadiusKm: s?.coverageRadiusKm ?? snap.deliveryRadiusKm ?? null,
+            materialCount: resolved.materials.length,
             moderationStatus: c?.moderationStatus || s?.moderationStatus || (k.status === 'APPROVED' ? 'APPROVED' : 'PENDING'),
           },
         };
@@ -7153,9 +7310,12 @@ app.get('/api/admin/metrics', requireAuth, requireRole('ADMIN'), async (req, res
       const baseKycList = (localData.kycApplications || []).filter((k) => !isDemoRecord(k));
       disputes = (localData.disputes || []).filter((d) => !isDemoRecord(d));
 
-      const userByPhone = new Map(liveUsers.map((u) => [String(u.phone || ''), u]));
-      const contractorByPhone = new Map((localData.contractors || []).filter((c) => !isDemoRecord(c)).map((c) => [String(c.phone || ''), c]));
-      const supplierByPhone = new Map((localData.suppliers || []).filter((s) => !isDemoRecord(s)).map((s) => [String(s.phone || ''), s]));
+      const ownershipIndex = buildPartnerAdminIndex({
+        users: liveUsers,
+        contractors: (localData.contractors || []).filter((c) => !isDemoRecord(c)),
+        suppliers: (localData.suppliers || []).filter((s) => !isDemoRecord(s)),
+      });
+      const localMaterials = localData.materials || [];
 
       for (const b of liveBookings) {
         if (['CANCELLED', 'REJECTED'].includes(b.status)) {
@@ -7177,37 +7337,48 @@ app.get('/api/admin/metrics', requireAuth, requireRole('ADMIN'), async (req, res
       const registeredPartners = liveUsers.filter(
         (u) => u.role === 'CONTRACTOR' || u.role === 'VENDOR'
       );
-      const existingPhones = new Set(baseKycList.map((k) => k.phone));
+      const existingOwnerUserIds = new Set(baseKycList.map((k) => normalizeId(k.userId)).filter(Boolean));
       for (const p of registeredPartners) {
-        if (!existingPhones.has(p.phone)) {
-          baseKycList.push({
-            id: 'kyc_' + p.setuId,
-            customId: 'kyc_' + p.setuId,
-            name: p.name,
-            role: p.role,
-            tradeOrShop: p.tradeOrShop || (p.role === 'CONTRACTOR' ? 'कुशल कारीगर' : 'दुकानदार'),
-            phone: p.phone,
-            docNumber: p.setuId,
-            docFilePath: p.idProofUrl || '',
-            status: p.kycVerified ? 'APPROVED' : 'PENDING',
-            appliedDate: 'हाल ही में',
-          });
-        }
+        const pid = normalizeId(p.id || p._id);
+        if (!pid || existingOwnerUserIds.has(pid)) continue;
+        existingOwnerUserIds.add(pid);
+        baseKycList.push({
+          id: 'kyc_' + p.setuId,
+          customId: 'kyc_' + p.setuId,
+          userId: pid,
+          name: p.name,
+          role: p.role,
+          tradeOrShop: p.tradeOrShop || (p.role === 'CONTRACTOR' ? 'कुशल कारीगर' : 'दुकानदार'),
+          phone: p.phone || '',
+          contactMobile: p.contactMobile || '',
+          contactMobileVerified: Boolean(p.contactMobileVerified),
+          docNumber: p.setuId,
+          docFilePath: p.idProofUrl || '',
+          status: p.kycVerified ? 'APPROVED' : 'PENDING',
+          appliedDate: 'हाल ही में',
+        });
       }
 
       kycApplications = baseKycList.map((k) => {
-        const u = userByPhone.get(String(k.phone || '')) || null;
-        const c = contractorByPhone.get(String(k.phone || '')) || null;
-        const s = supplierByPhone.get(String(k.phone || '')) || null;
+        const resolved = resolvePartnerOwnership({ kyc: k, index: ownershipIndex, materials: localMaterials });
+        const u = resolved.user;
+        const c = resolved.contractor;
+        const s = resolved.supplier;
         const snap = k.fullProfileData && typeof k.fullProfileData === 'object' ? k.fullProfileData : {};
         return {
           ...k,
+          ownershipStatus: resolved.status,
+          ownershipReason: resolved.reason || '',
+          contactMobile: k.contactMobile || snap.contactMobile || u?.contactMobile || '',
+          contactMobileVerified: Boolean(k.contactMobileVerified || snap.contactMobileVerified || u?.contactMobileVerified),
           setuId: u?.setuId || snap.setuId || '',
           partnerTier: u?.partnerTier || c?.partnerTier || snap.partnerTier || (k.role === 'VENDOR' ? 'SUPPLIER' : 'SKILLED_WORKER'),
           fullProfileData: {
             ...snap,
             name: snap.name || k.name,
-            phone: snap.phone || k.phone,
+            phone: u?.phone || k.phone || '',
+            contactMobile: k.contactMobile || snap.contactMobile || u?.contactMobile || '',
+            contactMobileVerified: Boolean(k.contactMobileVerified || snap.contactMobileVerified || u?.contactMobileVerified),
             email: snap.email || u?.email || '',
             setuId: u?.setuId || '',
             city: snap.city || c?.city || s?.city || '',
@@ -7215,6 +7386,8 @@ app.get('/api/admin/metrics', requireAuth, requireRole('ADMIN'), async (req, res
             pinCode: snap.pinCode || c?.pinCode || s?.pinCode || '',
             services: snap.services || c?.services || s?.services || (c?.category ? [c.category] : []),
             subCategories: snap.subCategories || c?.subCategories || s?.subCategories || [],
+            neededWorkersScope: snap.neededWorkersScope || c?.neededWorkersScope || '',
+            projectBrief: snap.projectBrief || c?.projectBrief || '',
             experienceYears: snap.experienceYears ?? c?.experienceYears ?? 0,
             bio: snap.bio || c?.bio || '',
             dailyWageRate: snap.dailyWageRate ?? c?.dailyWageRate ?? null,
@@ -7234,6 +7407,8 @@ app.get('/api/admin/metrics', requireAuth, requireRole('ADMIN'), async (req, res
             portfolioPhotos: (Array.isArray(c?.portfolioPhotos) && c.portfolioPhotos.length > 0) ? c.portfolioPhotos : (snap.portfolioPhotos || []),
             shopName: snap.tradeOrShop || s?.shopName || k.tradeOrShop,
             businessType: snap.businessType || s?.businessType || '',
+            deliveryRadiusKm: s?.coverageRadiusKm ?? snap.deliveryRadiusKm ?? null,
+            materialCount: resolved.materials.length,
             moderationStatus: c?.moderationStatus || s?.moderationStatus || (k.status === 'APPROVED' ? 'APPROVED' : 'PENDING'),
           },
         };
@@ -7253,8 +7428,9 @@ app.get('/api/admin/metrics', requireAuth, requireRole('ADMIN'), async (req, res
         grossPlatformVolume,
         escrowFundsHeld,
         platformCommissionEarned,
-        platformFeeCash: 35,
-        platformFeeOnlinePercent: 5,
+        feePolicy: SETU_FEE_POLICY,
+        platformFeeCash: null,
+        platformFeeOnlinePercent: null,
         aiTelemetry: { ...aiTelemetry },
         aiLearning: getLearningInsightsSnapshot(),
       },
@@ -7341,36 +7517,54 @@ app.post('/api/admin/kyc/action', requireAuth, requireRole('ADMIN'), async (req,
       }
       if (!kyc) return res.status(404).json({ error: 'केवाईसी आवेदन नहीं मिला।' });
 
+      // STRICT OWNERSHIP RESOLUTION (NEVER match by phone/contactMobile/empty string!)
+      const [ownerUsers, ownerContractors, ownerSuppliers, ownerMats] = await Promise.all([
+        normalizeId(kyc.userId) && mongoose.Types.ObjectId.isValid(normalizeId(kyc.userId))
+          ? models.User.find({ _id: normalizeId(kyc.userId) }).lean()
+          : [],
+        normalizeId(kyc.userId) ? models.Contractor.find({ userId: normalizeId(kyc.userId) }).lean() : [],
+        models.Supplier && normalizeId(kyc.userId) ? models.Supplier.find({ userId: normalizeId(kyc.userId) }).lean() : [],
+        models.Material && normalizeId(kyc.userId) ? models.Material.find({ ownerUserId: normalizeId(kyc.userId) }).lean() : [],
+      ]);
+      const resolved = resolvePartnerOwnership({
+        kyc,
+        index: buildPartnerAdminIndex({ users: ownerUsers, contractors: ownerContractors, suppliers: ownerSuppliers }),
+        materials: ownerMats,
+      });
+      if (resolved.status !== 'OK' || !resolved.user) {
+        return res.status(409).json({
+          error: `अस्पष्ट या अनाथ KYC स्वामित्व (${resolved.reason})। पहले मैनुअल बैकफिल सत्यापित करें।`,
+          ownershipStatus: resolved.status,
+          ownershipReason: resolved.reason,
+        });
+      }
+
       const isVerified = action === 'APPROVED';
       const nextModStatus = isVerified ? 'APPROVED' : 'SUSPENDED';
-      await models.User.updateOne({ phone: kyc.phone }, { $set: { kycVerified: isVerified } });
-      const targetC = await models.Contractor.findOne({ phone: kyc.phone });
-      if (targetC) {
-        targetC.verified = isVerified;
-        targetC.moderationStatus = nextModStatus;
-        targetC.isQuickAvailable = isVerified && Boolean(targetC.quickServiceEnabled !== false);
-        await targetC.save();
+      await models.User.updateOne({ _id: resolved.user._id }, { $set: { kycVerified: isVerified } });
+      if (resolved.contractor) {
+        await models.Contractor.updateOne(
+          { _id: resolved.contractor._id },
+          {
+            $set: {
+              verified: isVerified,
+              moderationStatus: nextModStatus,
+              isQuickAvailable: isVerified && Boolean(resolved.contractor.quickServiceEnabled !== false),
+            },
+          }
+        );
       }
-      if (models.Supplier) {
+      if (models.Supplier && resolved.supplier) {
         await models.Supplier.updateOne(
-          { $or: [{ phone: kyc.phone }, ...(kyc.userId ? [{ userId: kyc.userId }] : [])] },
+          { _id: resolved.supplier._id },
           { $set: { verified: isVerified, moderationStatus: nextModStatus } }
         );
       }
-      if (models.Material) {
-        const partnerUser = await models.User.findOne({ phone: kyc.phone }).select('setuId vendorId supplierId _id').lean();
-        if (partnerUser) {
-          await models.Material.updateMany(
-            {
-              $or: [
-                { vendorId: partnerUser.vendorId || partnerUser.setuId },
-                ...(partnerUser.supplierId ? [{ supplierId: partnerUser.supplierId }] : []),
-                { ownerUserId: partnerUser._id.toString() },
-              ],
-            },
-            { $set: { moderationStatus: nextModStatus } }
-          );
-        }
+      if (models.Material && resolved.materials.length > 0) {
+        await models.Material.updateMany(
+          { _id: { $in: resolved.materials.map((m) => m._id) } },
+          { $set: { moderationStatus: nextModStatus } }
+        );
       }
       void syncRagIndexFromDb();
       if (wasAlreadySameStatus) {
@@ -7381,27 +7575,30 @@ app.post('/api/admin/kyc/action', requireAuth, requireRole('ADMIN'), async (req,
           kyc,
         });
       }
-      const smsOutcome = await sendTransactionalSms(
-        cleanSecret,
-        kyc.phone,
-        isVerified
-          ? `SETU: Congratulations! Your Partner KYC (${kyc.docNumber || kyc.customId}) is APPROVED and active.`
-          : `SETU: Your KYC application needs review${safeNotes ? ` (${safeNotes})` : ''}. Please re-submit on SETU.`
-      );
-      await recordAdminAuditFn(req.user, `KYC_${action}`, 'KYC', kyc.customId || id, { phone: kyc.phone, notes: safeNotes, smsDispatched: smsOutcome.smsDispatched });
+      const verifiedSmsPhone = getVerifiedSmsPhone(resolved.user);
+      const smsOutcome = verifiedSmsPhone
+        ? await sendTransactionalSms(
+            cleanSecret,
+            verifiedSmsPhone,
+            isVerified
+              ? `SETU: Congratulations! Your Partner KYC (${kyc.docNumber || kyc.customId}) is APPROVED and active.`
+              : `SETU: Your KYC application needs review${safeNotes ? ` (${safeNotes})` : ''}. Please re-submit on SETU.`
+          )
+        : { smsDispatched: false, skippedReason: 'NO_VERIFIED_LOGIN_PHONE' };
+      await recordAdminAuditFn(req.user, `KYC_${action}`, 'KYC', kyc.customId || id, { userId: String(resolved.user._id), notes: safeNotes, smsDispatched: smsOutcome.smsDispatched });
 
       await emitNotification(
         { getDbStatus, models, readLocalDb, writeLocalDb },
         {
-          idempotencyKey: `kyc_action_${action}_${kyc.customId || id}_${kyc.phone || ''}`,
+          idempotencyKey: `kyc_action_${action}_${kyc.customId || id}_${String(resolved.user._id)}`,
           type: isVerified ? 'KYC_APPROVED' : 'KYC_REJECTED',
           title: isVerified ? '✅ आपकी KYC सत्यापित हो गई!' : '⚠️ KYC आवेदन अस्वीकृत',
           message: isVerified
             ? 'बधाई हो! आपका SETU ब्लू टिक सक्रिय हो गया है और आपकी प्रोफाइल सबसे ऊपर दिखेगी।'
             : `कृपया अपने दस्तावेज जांचें${safeNotes ? ` (${safeNotes})` : ''} और पुनः सबमिट करें।`,
           targetRole: kyc.role || 'CONTRACTOR',
-          targetUserId: kyc.userId || '',
-          targetPhone: kyc.phone || '',
+          targetUserId: String(resolved.user._id),
+          targetPhone: verifiedSmsPhone,
         }
       );
 
@@ -7430,29 +7627,38 @@ app.post('/api/admin/kyc/action', requireAuth, requireRole('ADMIN'), async (req,
       }
       if (!kyc) return res.status(404).json({ error: 'केवाईसी आवेदन नहीं मिला।' });
 
+      const localIndex = buildPartnerAdminIndex({
+        users: localData.users || [],
+        contractors: localData.contractors || [],
+        suppliers: localData.suppliers || [],
+      });
+      const resolved = resolvePartnerOwnership({ kyc, index: localIndex, materials: localData.materials || [] });
+      if (resolved.status !== 'OK' || !resolved.user) {
+        return res.status(409).json({
+          error: `अस्पष्ट या अनाथ KYC स्वामित्व (${resolved.reason})। पहले मैनुअल बैकफिल सत्यापित करें।`,
+          ownershipStatus: resolved.status,
+          ownershipReason: resolved.reason,
+        });
+      }
+
       const wasAlreadySameStatus = kyc.status === action;
       kyc.status = action;
       kyc.reviewerNotes = safeNotes;
       kyc.reviewedAt = new Date().toISOString();
       const isVerified = action === 'APPROVED';
       const nextModStatus = isVerified ? 'APPROVED' : 'SUSPENDED';
-      const u = (localData.users || []).find((item) => item.phone === kyc.phone || (kyc.userId && item.id === kyc.userId));
-      if (u) u.kycVerified = isVerified;
-      const c = (localData.contractors || []).find((item) => item.phone === kyc.phone || (kyc.userId && item.userId === kyc.userId));
-      if (c) {
-        c.verified = isVerified;
-        c.moderationStatus = nextModStatus;
-        c.isQuickAvailable = isVerified && Boolean(c.quickServiceEnabled !== false);
+      resolved.user.kycVerified = isVerified;
+      if (resolved.contractor) {
+        resolved.contractor.verified = isVerified;
+        resolved.contractor.moderationStatus = nextModStatus;
+        resolved.contractor.isQuickAvailable = isVerified && Boolean(resolved.contractor.quickServiceEnabled !== false);
       }
-      const s = (localData.suppliers || []).find((item) => item.phone === kyc.phone || (u && item.userId === u.id));
-      if (s) {
-        s.verified = isVerified;
-        s.moderationStatus = nextModStatus;
+      if (resolved.supplier) {
+        resolved.supplier.verified = isVerified;
+        resolved.supplier.moderationStatus = nextModStatus;
       }
-      for (const m of localData.materials || []) {
-        if (u && (m.vendorId === u.vendorId || m.vendorId === u.setuId || (u.supplierId && m.supplierId === u.supplierId) || m.ownerUserId === u.id)) {
-          m.moderationStatus = nextModStatus;
-        }
+      for (const m of resolved.materials) {
+        m.moderationStatus = nextModStatus;
       }
 
       writeLocalDb(localData);
@@ -7465,26 +7671,29 @@ app.post('/api/admin/kyc/action', requireAuth, requireRole('ADMIN'), async (req,
           kyc,
         });
       }
-      const smsOutcome = await sendTransactionalSms(
-        cleanSecret,
-        kyc.phone,
-        isVerified
-          ? `SETU: Congratulations! Your Partner KYC (${kyc.docNumber || kyc.customId}) is APPROVED.`
-          : `SETU: Your KYC application requires update${safeNotes ? ` (${safeNotes})` : ''}.`
-      );
-      await recordAdminAuditFn(req.user, `KYC_${action}`, 'KYC', kyc.customId || id, { phone: kyc.phone, notes: safeNotes, smsDispatched: smsOutcome.smsDispatched });
+      const verifiedSmsPhone = getVerifiedSmsPhone(resolved.user);
+      const smsOutcome = verifiedSmsPhone
+        ? await sendTransactionalSms(
+            cleanSecret,
+            verifiedSmsPhone,
+            isVerified
+              ? `SETU: Congratulations! Your Partner KYC (${kyc.docNumber || kyc.customId}) is APPROVED.`
+              : `SETU: Your KYC application requires update${safeNotes ? ` (${safeNotes})` : ''}.`
+          )
+        : { smsDispatched: false, skippedReason: 'NO_VERIFIED_LOGIN_PHONE' };
+      await recordAdminAuditFn(req.user, `KYC_${action}`, 'KYC', kyc.customId || id, { userId: String(resolved.user.id || resolved.user._id || ''), notes: safeNotes, smsDispatched: smsOutcome.smsDispatched });
       await emitNotification(
         { getDbStatus, models, readLocalDb, writeLocalDb },
         {
-          idempotencyKey: `kyc_action_${action}_${kyc.customId || id}_${kyc.phone || ''}`,
+          idempotencyKey: `kyc_action_${action}_${kyc.customId || id}_${String(resolved.user.id || resolved.user._id || '')}`,
           type: isVerified ? 'KYC_APPROVED' : 'KYC_REJECTED',
           title: isVerified ? '✅ आपकी KYC सत्यापित हो गई!' : '⚠️ KYC आवेदन अस्वीकृत',
           message: isVerified
             ? 'बधाई हो! आपका SETU ब्लू टिक सक्रिय हो गया है और आपकी प्रोफाइल सबसे ऊपर दिखेगी।'
             : `कृपया अपने दस्तावेज जांचें${safeNotes ? ` (${safeNotes})` : ''} और पुनः सबमिट करें।`,
           targetRole: kyc.role || 'CONTRACTOR',
-          targetUserId: kyc.userId || '',
-          targetPhone: kyc.phone || '',
+          targetUserId: String(resolved.user.id || resolved.user._id || ''),
+          targetPhone: verifiedSmsPhone,
         }
       );
       return res.json({ success: true, message: `केवाईसी ${isVerified ? 'स्वीकृत' : 'अस्वीकृत'} किया गया।`, kyc, sms: smsOutcome });
@@ -8298,56 +8507,60 @@ app.post('/api/admin/ai/command', requireAuth, requireRole('ADMIN'), async (req,
         return hasIdentity;
       };
       if (getDbStatus().isMongoConnected) {
-        const pendings = await models.KycApplication.find({ status: 'PENDING' }).limit(50);
+        const [pendings, allU, allC, allS, allM] = await Promise.all([
+          models.KycApplication.find({ status: 'PENDING' }).limit(50),
+          models.User.find().select('_id setuId role phone phoneVerified vendorId supplierId contractorId').lean(),
+          models.Contractor.find().select('_id customId userId quickServiceEnabled').lean(),
+          models.Supplier ? models.Supplier.find().select('_id customId userId').lean() : [],
+          models.Material ? models.Material.find().select('_id ownerUserId supplierId vendorId').lean() : [],
+        ]);
+        const bIndex = buildPartnerAdminIndex({ users: allU, contractors: allC, suppliers: allS });
         for (const kyc of pendings) {
           if (!isKycEligibleForAutoApprove(kyc)) {
             skippedCount += 1;
             continue;
           }
+          const resolved = resolvePartnerOwnership({ kyc, index: bIndex, materials: allM });
+          if (resolved.status !== 'OK' || !resolved.user) {
+            skippedCount += 1;
+            continue;
+          }
           kyc.status = 'APPROVED';
+          kyc.ownershipStatus = 'OK';
           kyc.reviewerNotes = 'Approved via SETU-HERO Admin Verification';
           kyc.reviewedAt = new Date();
           await kyc.save();
-          let uDoc = null;
-          if (kyc.userId || kyc.phone) {
-            uDoc = await models.User.findOneAndUpdate(
-              kyc.userId ? { _id: kyc.userId } : { phone: kyc.phone },
-              { $set: { kycVerified: true } },
-              { new: true }
-            ).catch(() => null);
+          await models.User.updateOne({ _id: resolved.user._id }, { $set: { kycVerified: true } });
+          if (resolved.contractor) {
             await models.Contractor.updateOne(
-              kyc.userId ? { $or: [{ userId: kyc.userId }, ...(kyc.phone ? [{ phone: kyc.phone }] : [])] } : { phone: kyc.phone },
+              { _id: resolved.contractor._id },
               { $set: { verified: true, moderationStatus: 'APPROVED' } }
-            ).catch(() => {});
-            if (models.Supplier) {
-              await models.Supplier.updateOne(
-                kyc.userId ? { $or: [{ userId: kyc.userId }, ...(kyc.phone ? [{ phone: kyc.phone }] : [])] } : { phone: kyc.phone },
-                { $set: { verified: true, moderationStatus: 'APPROVED' } }
-              ).catch(() => {});
-            }
-            if (models.Material) {
-              const matOr = [
-                ...(kyc.userId ? [{ ownerUserId: kyc.userId }] : []),
-                ...(uDoc?.vendorId ? [{ vendorId: uDoc.vendorId }] : []),
-                ...(uDoc?.supplierId ? [{ supplierId: uDoc.supplierId }] : []),
-              ];
-              if (matOr.length > 0) {
-                await models.Material.updateMany({ $or: matOr }, { $set: { moderationStatus: 'APPROVED' } }).catch(() => {});
-              }
-            }
-            await emitNotification(
-              { getDbStatus, models, readLocalDb, writeLocalDb },
-              {
-                type: 'KYC_APPROVED',
-                title: '🎉 बधाई हो! आपकी SETU KYC सत्यापित हो गई (Blue Tick)',
-                message: 'आपका खाता अब पूरी तरह सक्रिय है और ग्राहकों को दिखने लगा है।',
-                targetRole: kyc.role || 'CONTRACTOR',
-                targetUserId: kyc.userId || uDoc?._id?.toString() || '',
-                targetPhone: kyc.phone || '',
-                idempotencyKey: `kyc_approved_${kyc._id || kyc.customId}`,
-              }
-            ).catch(() => {});
+            );
           }
+          if (models.Supplier && resolved.supplier) {
+            await models.Supplier.updateOne(
+              { _id: resolved.supplier._id },
+              { $set: { verified: true, moderationStatus: 'APPROVED' } }
+            );
+          }
+          if (models.Material && resolved.materials.length > 0) {
+            await models.Material.updateMany(
+              { _id: { $in: resolved.materials.map((m) => m._id) } },
+              { $set: { moderationStatus: 'APPROVED' } }
+            );
+          }
+          await emitNotification(
+            { getDbStatus, models, readLocalDb, writeLocalDb },
+            {
+              type: 'KYC_APPROVED',
+              title: '🎉 बधाई हो! आपकी SETU KYC सत्यापित हो गई (Blue Tick)',
+              message: 'आपका खाता अब पूरी तरह सक्रिय है और ग्राहकों को दिखने लगा है।',
+              targetRole: kyc.role || 'CONTRACTOR',
+              targetUserId: String(resolved.user._id),
+              targetPhone: getVerifiedSmsPhone(resolved.user),
+              idempotencyKey: `kyc_approved_${kyc._id || kyc.customId}_${String(resolved.user._id)}`,
+            }
+          ).catch(() => {});
           approvedCount += 1;
         }
         if (approvedCount > 0 && models.AdminAudit) {
@@ -8361,31 +8574,37 @@ app.post('/api/admin/ai/command', requireAuth, requireRole('ADMIN'), async (req,
         }
       } else {
         const localData = readLocalDb();
+        const bIndex = buildPartnerAdminIndex({
+          users: localData.users || [],
+          contractors: localData.contractors || [],
+          suppliers: localData.suppliers || [],
+        });
         for (const kyc of (localData.kycApplications || [])) {
           if (kyc.status === 'PENDING') {
             if (!isKycEligibleForAutoApprove(kyc)) {
               skippedCount += 1;
               continue;
             }
+            const resolved = resolvePartnerOwnership({ kyc, index: bIndex, materials: localData.materials || [] });
+            if (resolved.status !== 'OK' || !resolved.user) {
+              skippedCount += 1;
+              continue;
+            }
             kyc.status = 'APPROVED';
+            kyc.ownershipStatus = 'OK';
             kyc.reviewedAt = new Date().toISOString();
             approvedCount += 1;
-            const u = (localData.users || []).find((x) => x.id === kyc.userId || x.phone === kyc.phone);
-            if (u) u.kycVerified = true;
-            const pro = (localData.contractors || []).find((c) => c.userId === kyc.userId || c.phone === kyc.phone);
-            if (pro) {
-              pro.verified = true;
-              pro.moderationStatus = 'APPROVED';
+            resolved.user.kycVerified = true;
+            if (resolved.contractor) {
+              resolved.contractor.verified = true;
+              resolved.contractor.moderationStatus = 'APPROVED';
             }
-            const sup = (localData.suppliers || []).find((s) => s.userId === kyc.userId || s.phone === kyc.phone);
-            if (sup) {
-              sup.verified = true;
-              sup.moderationStatus = 'APPROVED';
+            if (resolved.supplier) {
+              resolved.supplier.verified = true;
+              resolved.supplier.moderationStatus = 'APPROVED';
             }
-            for (const m of localData.materials || []) {
-              if ((kyc.userId && m.ownerUserId === kyc.userId) || (u && (m.vendorId === u.vendorId || m.vendorId === u.setuId || m.supplierId === u.supplierId))) {
-                m.moderationStatus = 'APPROVED';
-              }
+            for (const m of resolved.materials) {
+              m.moderationStatus = 'APPROVED';
             }
           }
         }

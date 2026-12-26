@@ -328,9 +328,9 @@ export const WorkWithUsModal: React.FC<WorkWithUsModalProps> = ({
               <Text style={{ fontSize: 12, color: '#334155', lineHeight: 17 }}>
                 {pickLang(
                   language,
-                  '• शुरुआती 30 दिन ₹0 प्लेटफॉर्म शुल्क — बाद में केवल तय ₹35 कैश लीड या 5% डिजिटल एस्क्रो शुल्क (कोई छिपा चार्ज नहीं)।\n• क्विक 15m लीड समय पर स्वीकार करें व तय दर पर काम करें।\n• फर्जी KYC, अधिक बिलिंग, ऑफ-प्लेटफॉर्म लेन-देन या नकली समीक्षा पर खाता तुरंत निलंबित होगा।\n• एडमिन सत्यापन के बाद ही प्रोफाइल ग्राहकों को लाइव दिखेगी।',
-                  '• First 30 days ₹0 platform fee; afterward transparent ₹35 per cash lead or 5% digital escrow fee (zero hidden charges).\n• Honor quoted rates & respond promptly to 15-min Quick Leads.\n• Strict Zero-Fraud Policy: fake KYC, off-platform cash bypass, or inflated billing causes instant suspension.\n• Live public listing requires Admin KYC verification.',
-                  '• Pehle 30 din ₹0 fee; baad me sirf ₹35 cash lead ya 5% escrow charge.\n• Rate lock aur Quick SLA ka palan anivarya hai.\n• Fake KYC ya fraud par turant suspension.\n• Admin approval ke baad profile live hogi.'
+                  '• शुरुआती 30 दिन ₹0 प्लेटफॉर्म शुल्क। उसके बाद लागू शुल्क स्वामी (Owner) नीति पुष्टि के बाद प्रकाशित होंगे।\n• क्विक 15m लीड समय पर स्वीकार करें व तय दर पर काम करें।\n• फर्जी KYC, अधिक बिलिंग, ऑफ-प्लेटफॉर्म लेन-देन या नकली समीक्षा पर खाता तुरंत निलंबित होगा।\n• एडमिन सत्यापन के बाद ही प्रोफाइल ग्राहकों को लाइव दिखेगी।',
+                  '• First 30 days ₹0 platform fee. Post-trial service fees await final owner confirmation before paid bookings open.\n• Honor quoted rates & respond promptly to 15-min Quick Leads.\n• Strict Zero-Fraud Policy: fake KYC, off-platform cash bypass, or inflated billing causes instant suspension.\n• Live public listing requires Admin KYC verification.',
+                  '• Pehle 30 din ₹0 fee. Post-trial fee policy owner confirmation ke baad lagoo hogi.\n• Rate lock aur Quick SLA ka palan anivarya hai.\n• Fake KYC ya fraud par turant suspension.\n• Admin approval ke baad profile live hogi.'
                 )}
               </Text>
             </View>

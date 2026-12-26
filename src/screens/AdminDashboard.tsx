@@ -1540,7 +1540,7 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
           <View style={[styles.metricCard, isSplitDesktop ? styles.metricCardQuarter : styles.metricCardHalf]}>
             <Text style={styles.metricLabel}>SETU प्लेटफॉर्म शुल्क</Text>
             <Text style={[styles.metricValue, { color: COLORS.accent }]}>₹{commission.toLocaleString('en-IN')}</Text>
-            <Text style={styles.metricSub}>₹35 कैश / 5% एस्क्रो</Text>
+            <Text style={styles.metricSub}>30 दिन ₹0 • बाद का शुल्क पुष्टि लंबित</Text>
           </View>
 
           <View style={[styles.metricCard, isSplitDesktop ? styles.metricCardQuarter : styles.metricCardHalf]}>

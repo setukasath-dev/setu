@@ -8,7 +8,11 @@ const KycApplicationSchema = new mongoose.Schema({
   partnerTier: { type: String, default: '' },
   applicationRefId: { type: String, default: '' },
   tradeOrShop: { type: String, required: true },
-  phone: { type: String, required: true },
+  phone: { type: String, default: '' },
+  contactMobile: { type: String, default: '' },
+  contactMobileVerified: { type: Boolean, default: false },
+  idempotencyKey: { type: String, default: '' },
+  ownershipStatus: { type: String, enum: ['OK', 'ORPHAN', 'AMBIGUOUS', 'MISMATCH'], default: 'OK' },
   docType: { type: String, default: 'AADHAAR' },
   docNumber: { type: String, required: true }, // Masked e.g. XXXX-XXXX-1234
   docFilePath: { type: String, default: '' }, // Private file path in uploads/private/

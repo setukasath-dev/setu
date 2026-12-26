@@ -52,13 +52,28 @@ function ensureConnectionListeners() {
   });
 }
 
+function isLocalFallbackAllowed() {
+  if (process.env.ALLOW_LOCAL_FALLBACK === 'true') return true;
+  if (process.env.VERCEL === '1' || process.env.NODE_ENV === 'production') return false;
+  return true;
+}
+
+function redactDbError(msg) {
+  if (!msg) return null;
+  const s = String(msg);
+  if (/ECONNREFUSED|querySrv|ENOTFOUND/i.test(s)) return 'DB_DNS_OR_NETWORK_UNAVAILABLE';
+  if (/auth|password|SCRAM/i.test(s)) return 'DB_AUTH_ERROR';
+  if (/timeout|timed out|selection/i.test(s)) return 'DB_TIMEOUT';
+  return 'DB_CONNECTION_FAILED';
+}
+
 async function connectDB() {
   ensureConnectionListeners();
   const mongoUri = (process.env.MONGODB_URI || '').trim();
   if (!mongoUri) {
-    mongoConnectionError = 'MONGODB_URI environment variable is not set';
+    mongoConnectionError = 'MONGODB_URI_MISSING';
     isMongoConnected = false;
-    console.warn('ℹ️ MONGODB_URI not configured; running with persistent Local Database (database.json).');
+    console.warn('ℹ️ MONGODB_URI not configured; local fallback allowed:', isLocalFallbackAllowed());
     return false;
   }
 
@@ -81,22 +96,30 @@ async function connectDB() {
   try {
     console.log('🔄 Connecting to MongoDB Atlas...');
     cachedPromise = mongoose.connect(mongoUri, {
-      serverSelectionTimeoutMS: 8000,
+      maxPoolSize: 10,
+      minPoolSize: 0,
+      serverSelectionTimeoutMS: 6000,
+      socketTimeoutMS: 20000,
+      bufferCommands: false,
     });
     await cachedPromise;
     isMongoConnected = mongoose.connection.readyState === 1;
     mongoConnectionError = null;
-    console.log('✅ MongoDB Connected Successfully to:', mongoose.connection.host);
+    console.log('✅ MongoDB connected (cloud pool ready).');
 
-    // Seed data if empty
-    await seedMongoDatabase();
+    // Seed data if empty (only when local fallback/dev seeding explicitly enabled)
+    if (isLocalFallbackAllowed()) {
+      await seedMongoDatabase();
+    }
     return true;
   } catch (err) {
     cachedPromise = null;
-    mongoConnectionError = err.message;
+    mongoConnectionError = redactDbError(err?.message);
     isMongoConnected = false;
-    console.error('⚠️ MongoDB Connection Failed:', err.message);
-    console.log('ℹ️  Falling back to persistent Local Database (database.json).');
+    console.error('⚠️ MongoDB Connection Failed:', mongoConnectionError);
+    if (isLocalFallbackAllowed()) {
+      console.log('ℹ️  Falling back to local DB for dev/test.');
+    }
     return false;
   }
 }
@@ -163,24 +186,32 @@ async function seedMongoDatabase() {
   }
 }
 
-function getDbStatus() {
+function getDbStatus(options = {}) {
   const isConnected = mongoose.connection && mongoose.connection.readyState === 1;
-  return {
+  const base = {
     isMongoConnected: isConnected,
-    mongoConnectionError,
-    activeEngine: isConnected ? 'MongoDB (Cloud/Atlas)' : 'Persistent Local DB (database.json)',
-    host: isConnected ? mongoose.connection.host : 'localhost (file)',
-    modelsLoaded: [
-      'User', 'Contractor', 'Material', 'Booking', 'KycApplication', 'Dispute',
-      'Notification', 'AiKnowledge', 'Supplier', 'JobPost', 'Bid', 'SupplyOrder',
-      'Review', 'Message', 'SupportTicket', 'AdminAudit', 'PlatformConfig',
-    ],
+    connected: isConnected,
+    engine: isConnected ? 'cloud' : isLocalFallbackAllowed() ? 'local-dev' : 'unavailable',
   };
+  if (options && options.includeInternal === true) {
+    return {
+      ...base,
+      activeEngine: isConnected ? 'MongoDB (Cloud/Atlas)' : isLocalFallbackAllowed() ? 'Persistent Local DB (database.json)' : 'Unavailable',
+      errorCode: redactDbError(mongoConnectionError),
+      modelsLoaded: [
+        'User', 'Contractor', 'Material', 'Booking', 'KycApplication', 'Dispute',
+        'Notification', 'AiKnowledge', 'Supplier', 'JobPost', 'Bid', 'SupplyOrder',
+        'Review', 'Message', 'SupportTicket', 'AdminAudit', 'PlatformConfig',
+      ],
+    };
+  }
+  return base;
 }
 
 module.exports = {
   connectDB,
   getDbStatus,
+  isLocalFallbackAllowed,
   models: {
     User,
     Contractor,

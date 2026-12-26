@@ -13,18 +13,22 @@ export interface QuoteDraftState {
   days: number | null;
   dailyRate: number;
   helperRate: number;
+  primaryHeadcount?: number;
+  helperHeadcount?: number;
   materials: QuoteMaterialLineItem[];
   deliveryCharge: number;
   deliveryKnown: boolean;
   assumeNoExtras: boolean;
   taxPercent: number;
   discountAmount: number;
+  arithmeticOnly?: boolean;
   hasExplicitSpec: boolean;
 }
 
 export interface DeterministicQuoteSummary {
   revision: number;
   isProvisional: boolean;
+  arithmeticOnly?: boolean;
   budget: number | null;
   days: number;
   dailyRate: number;
@@ -41,6 +45,7 @@ export interface DeterministicQuoteSummary {
   discountAmount: number;
   subtotal: number;
   grandTotal: number;
+  grandTotalPaise?: number;
   remainingBudget: number | null;
   isOverBudget: boolean;
   overBudgetBy: number;

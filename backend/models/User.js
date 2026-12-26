@@ -1,7 +1,11 @@
 const mongoose = require('mongoose');
 
 const UserSchema = new mongoose.Schema({
-  phone: { type: String, required: true, unique: true },
+  phone: { type: String, default: '' },
+  phoneVerified: { type: Boolean, default: false },
+  contactMobile: { type: String, default: '' },
+  contactMobileVerified: { type: Boolean, default: false },
+  idempotencyKey: { type: String, default: '' },
   email: { type: String, default: '' },
   firebaseUid: { type: String, default: '' },
   name: { type: String, default: 'नया उपयोगकर्ता' },

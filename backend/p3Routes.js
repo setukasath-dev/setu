@@ -1001,7 +1001,7 @@ function registerP3Routes(app, deps) {
 
       const filtered = jobs.filter((j) => {
         if (mine && req.user) {
-          return j.customerId === req.user.userId || (req.user.phone && j.customerPhone === req.user.phone);
+          return j.customerId === req.user.userId || (Boolean(req.user.phone) && Boolean(j.customerPhone) && j.customerPhone === req.user.phone);
         }
         // Admin-approval gate: public SETU Open Jobs only shows APPROVED (or legacy unmoderated) posts
         const mod = String(j.moderationStatus || 'APPROVED').toUpperCase();
@@ -1077,16 +1077,18 @@ function registerP3Routes(app, deps) {
         }
       }
 
+      const requestedPostKind = String(b.postKind || '').toUpperCase();
+      const isCustomerQuotePost = requestedPostKind === 'CLIENT_WORK' && !isAdminCaller && String(req.user?.role || '').toUpperCase() === 'CUSTOMER';
       const isTurnkeyAuthorized =
         isAdminCaller ||
         callerTier === 'TURNKEY_CONTRACTOR' ||
         callerCat === 'turnkey_builder' ||
         ['GIVER', 'BOTH'].includes(callerRoleMode);
 
-      if (!isTurnkeyAuthorized) {
+      if (!isTurnkeyAuthorized && !isCustomerQuotePost) {
         return res.status(403).json({
           error:
-            'जॉब / वैकेंसी और कस्टम फॉर्म केवल Turnkey में रजिस्टर्ड कंपनी व कॉन्ट्रैक्टर ही अपने डैशबोर्ड से पोस्ट कर सकते हैं।',
+            'जॉब / वैकेंसी और कस्टम फॉर्म केवल Turnkey में रजिस्टर्ड कंपनी व कॉन्ट्रैक्टर ही अपने डैशबोर्ड से पोस्ट कर सकते हैं। ग्राहक कोटेशन अनुरोध हेतु postKind=CLIENT_WORK चुनें।',
         });
       }
 
@@ -1112,13 +1114,14 @@ function registerP3Routes(app, deps) {
         : [];
 
       const postKind =
-        isAdminCaller && String(b.postKind || '').toUpperCase() === 'CLIENT_WORK'
+        isCustomerQuotePost || (isAdminCaller && requestedPostKind === 'CLIENT_WORK')
           ? 'CLIENT_WORK'
           : 'TURNKEY_HIRING';
       const rateType = ['FIXED', 'DAILY', 'PER_UNIT', 'MONTHLY'].includes(String(b.rateType || '').toUpperCase())
         ? String(b.rateType).toUpperCase()
         : 'FIXED';
-      const isAutoApprovedAdmin = req.user.role === 'ADMIN';
+      // Turnkey hiring vacancies stay gated by Admin approval; customer quote requests match partners directly by category
+      const isAutoApprovedAdmin = req.user.role === 'ADMIN' || postKind === 'CLIENT_WORK';
       const moderationStatus = isAutoApprovedAdmin ? 'APPROVED' : 'PENDING';
       const cleanRequiredSkills = Array.isArray(b.requiredSkills)
         ? b.requiredSkills.slice(0, 12).map((s) => asStr(s, 80).trim()).filter(Boolean)

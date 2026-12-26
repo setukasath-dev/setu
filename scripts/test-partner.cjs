@@ -1,0 +1,390 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const os = require('node:os');
+
+const ROOT = path.resolve(__dirname, '..');
+const {
+  parseStructuredQuoteInputs,
+  calculateDeterministicQuote,
+} = require(path.join(ROOT, 'shared', 'quoteEngine.js'));
+
+const {
+  normalizeIndianMobile,
+  buildPartnerAdminIndex,
+  resolvePartnerOwnership,
+  getVerifiedSmsPhone,
+} = require(path.join(ROOT, 'shared', 'partnerOwnership.js'));
+
+test('1. Quote engine: exact brief 2-day carpentry + helper + 2 plywood sheets (must NOT return 455900)', () => {
+  const prompt1 = 'Mera budget ₹12,000 hai. Carpenter ₹900 aur helper ₹500 per day, dono 2 din. 2 plywood sheet ₹2450 each. Sirf total aur bachat batao, design mat banana.';
+  const draft1 = parseStructuredQuoteInputs(prompt1, null);
+  const q1 = calculateDeterministicQuote(draft1);
+
+  assert.equal(q1.budget, 12000, `expected budget 12000, got ${q1.budget}`);
+  assert.equal(q1.days, 2, `expected days 2, got ${q1.days}`);
+  assert.equal(q1.dailyRate, 900, `expected carpenter dailyRate 900, got ${q1.dailyRate}`);
+  assert.equal(q1.helperRate, 500, `expected helperRate 500, got ${q1.helperRate}`);
+  assert.equal(q1.carpenterTotal, 1800, `expected carpenterTotal 1800, got ${q1.carpenterTotal}`);
+  assert.equal(q1.helperTotal, 1000, `expected helperTotal 1000, got ${q1.helperTotal}`);
+  assert.equal(q1.materialTotal, 4900, `expected materialTotal 4900, got ${q1.materialTotal}; got materials=${JSON.stringify(q1.materials)}`);
+  assert.equal(q1.grandTotal, 7700, `expected grandTotal 7700, got ${q1.grandTotal}`);
+  assert.equal(q1.remainingBudget, 4300, `expected remainingBudget 4300, got ${q1.remainingBudget}`);
+  assert.ok(!q1.materials.some((m) => /aur\s*helper/i.test(m.name)), 'fabricated "aur helper" material must not exist');
+  assert.equal(draft1.arithmeticOnly, true, 'must flag arithmeticOnly intent');
+});
+
+test('2. Quote engine: follow-up "Ab 3 din ka?" keeps 2 sheets unchanged (must NOT return 456400)', () => {
+  const draft1 = parseStructuredQuoteInputs(
+    'Mera budget ₹12,000 hai. Carpenter ₹900 aur helper ₹500 per day, dono 2 din. 2 plywood sheet ₹2450 each. Sirf total aur bachat batao, design mat banana.',
+    null
+  );
+  const draft2 = parseStructuredQuoteInputs(
+    'Ab 3 din ka? wahi rates aur wahi 2 sheets. Sirf hisaab batao.',
+    draft1
+  );
+  const q2 = calculateDeterministicQuote(draft2);
+
+  assert.equal(q2.budget, 12000);
+  assert.equal(q2.days, 3);
+  assert.equal(q2.carpenterTotal, 2700);
+  assert.equal(q2.helperTotal, 1500);
+  assert.equal(q2.materialTotal, 4900);
+  assert.equal(q2.grandTotal, 9100);
+  assert.equal(q2.remainingBudget, 2900);
+});
+
+test('3. Quote engine: Hindi numerals, delivery, tax, duplicate line & new-job isolation', () => {
+  const hindiNum = parseStructuredQuoteInputs('मेरा बजट ₹१२,००० है। बढ़ई ₹९०० और हेल्पर ₹५०० प्रति दिन, दोनों २ दिन। २ प्लाई शीट ₹२४५० प्रत्येक। डिलीवरी ₹३००। GST 18%।', null);
+  const qh = calculateDeterministicQuote(hindiNum);
+  assert.equal(qh.carpenterTotal, 1800);
+  assert.equal(qh.helperTotal, 1000);
+  assert.equal(qh.materialTotal, 4900);
+  assert.equal(qh.deliveryCharge, 300);
+  assert.equal(qh.subtotal, 7700);
+  assert.equal(qh.taxAmount, 1386);
+  assert.equal(qh.grandTotal, 9386);
+
+  // Separate unrelated job must NOT inherit prior budget or materials
+  const fresh = parseStructuredQuoteInputs('1 painter ₹800/day for 1 day', null);
+  const qf = calculateDeterministicQuote(fresh);
+  assert.equal(qf.budget, null);
+  assert.equal(qf.materials.length, 0);
+  assert.equal(qf.grandTotal, 800);
+});
+
+test('4. Partner ownership isolation: 3 email-only users with blank login phones never collide', () => {
+  const users = [
+    { id: 'u_assessor', setuId: 'SETU-PRO-1', role: 'CONTRACTOR', phone: '', phoneVerified: false, contactMobile: '9876543211', contactMobileVerified: false, email: 'a@test.local', kycVerified: false, contractorId: 'c_assessor' },
+    { id: 'u_hiring', setuId: 'SETU-ATZ-2', role: 'CONTRACTOR', phone: '', phoneVerified: false, contactMobile: '9876543212', contactMobileVerified: false, email: 'b@test.local', kycVerified: false, contractorId: 'c_hiring' },
+    { id: 'u_both', setuId: 'SETU-ATZ-3', role: 'CONTRACTOR', phone: '', phoneVerified: false, contactMobile: '9876543212', contactMobileVerified: false, email: 'c@test.local', kycVerified: false, contractorId: 'c_both' },
+    { id: 'u_sup1', setuId: 'SETU-VEN-4', role: 'VENDOR', phone: '', phoneVerified: false, contactMobile: '9876543213', contactMobileVerified: false, email: 's1@test.local', kycVerified: false, supplierId: 'sup_1', vendorId: 'SETU-VEN-4' },
+    { id: 'u_sup2', setuId: 'SETU-VEN-5', role: 'VENDOR', phone: '', phoneVerified: false, contactMobile: '9876543213', contactMobileVerified: false, email: 's2@test.local', kycVerified: false, supplierId: 'sup_2', vendorId: 'SETU-VEN-5' },
+    { id: 'u_legacy_sms', setuId: 'SETU-PRO-6', role: 'CONTRACTOR', phone: '9876500001', phoneVerified: true, kycVerified: false, contractorId: 'c_legacy' },
+  ];
+  const contractors = [
+    { id: 'c_assessor', customId: 'c_assessor', userId: 'u_assessor', phone: '', verified: false, moderationStatus: 'PENDING' },
+    { id: 'c_hiring', customId: 'c_hiring', userId: 'u_hiring', phone: '', verified: false, moderationStatus: 'PENDING' },
+    { id: 'c_both', customId: 'c_both', userId: 'u_both', phone: '', verified: false, moderationStatus: 'PENDING' },
+    { id: 'c_legacy', customId: 'c_legacy', userId: 'u_legacy_sms', phone: '9876500001', verified: false, moderationStatus: 'PENDING' },
+  ];
+  const suppliers = [
+    { id: 'sup_1', customId: 'sup_1', userId: 'u_sup1', phone: '', verified: false, moderationStatus: 'PENDING' },
+    { id: 'sup_2', customId: 'sup_2', userId: 'u_sup2', phone: '', verified: false, moderationStatus: 'PENDING' },
+  ];
+  const materials = [
+    { id: 'm_1', supplierId: 'sup_1', ownerUserId: 'u_sup1', vendorId: 'SETU-VEN-4', moderationStatus: 'PENDING' },
+    { id: 'm_2', supplierId: 'sup_2', ownerUserId: 'u_sup2', vendorId: 'SETU-VEN-5', moderationStatus: 'PENDING' },
+  ];
+
+  const index = buildPartnerAdminIndex({ users, contractors, suppliers });
+  const rMid = resolvePartnerOwnership({ kyc: { id: 'kyc_2', userId: 'u_hiring', role: 'CONTRACTOR', phone: '' }, index, materials });
+  assert.equal(rMid.status, 'OK');
+  assert.equal(rMid.user.id, 'u_hiring');
+  assert.equal(rMid.contractor.id, 'c_hiring');
+  assert.equal(getVerifiedSmsPhone(rMid.user), '', 'must NOT send SMS to contactMobile');
+
+  const rSup1 = resolvePartnerOwnership({ kyc: { id: 'kyc_4', userId: 'u_sup1', role: 'VENDOR', phone: '' }, index, materials });
+  assert.equal(rSup1.status, 'OK');
+  assert.equal(rSup1.supplier.id, 'sup_1');
+  assert.deepEqual(rSup1.materials.map((m) => m.id), ['m_1']);
+
+  const rOrphan = resolvePartnerOwnership({ kyc: { id: 'kyc_orphan', userId: '', role: 'CONTRACTOR', phone: '9876500001' }, index, materials });
+  assert.equal(rOrphan.status, 'ORPHAN', 'blank userId must be flagged ORPHAN even if phone matches');
+
+  const rLegacy = resolvePartnerOwnership({ kyc: { id: 'kyc_6', userId: 'u_legacy_sms', role: 'CONTRACTOR', phone: '9876500001' }, index, materials });
+  assert.equal(rLegacy.status, 'OK');
+  assert.equal(getVerifiedSmsPhone(rLegacy.user), '9876500001');
+});
+
+test('5. Contact mobile normalizer handles +91, leading 0, hyphens, and rejects invalid inputs', () => {
+  assert.equal(normalizeIndianMobile('+91 98765-43210').mobile, '9876543210');
+  assert.equal(normalizeIndianMobile('09876543210').mobile, '9876543210');
+  assert.equal(normalizeIndianMobile('5876543210').ok, false);
+  assert.equal(normalizeIndianMobile('').ok, false);
+});
+
+test('6. MP Nagar translation regression: EN must never turn नगर into pc', () => {
+  const tsSrc = fs.readFileSync(path.join(ROOT, 'src', 'i18n', 'translations.ts'), 'utf8');
+  const mpIdx = tsSrc.indexOf('एमपी नगर');
+  const pcIdx = tsSrc.indexOf('प्रति नग|नग');
+  assert.ok(mpIdx !== -1 && pcIdx !== -1, 'expected both MP Nagar and nag rules in translations.ts');
+  assert.ok(mpIdx < pcIdx, 'MP Nagar rule must run BEFORE nag/pc unit rule');
+  assert.ok(/dWord\('प्रति नग\|नग'\)/.test(tsSrc), 'nag/pc rule must use Devanagari word boundary dWord()');
+});
+
+test('7. Public /api/health hides DB hostname and REQUIRE_OTP_FOR_PARTNER_REGISTER gates unauth calls', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'setu-test-'));
+  const tmpDb = path.join(tmpDir, 'db.json');
+  fs.writeFileSync(tmpDb, JSON.stringify({ users: [], contractors: [], suppliers: [], materials: [], kycApplications: [], notifications: [], bookings: [], disputes: [], jobs: [], bids: [], supplyOrders: [], reviews: [], messages: [], supportTickets: [], adminAudits: [] }));
+
+  const prevEnv = {
+    NODE_ENV: process.env.NODE_ENV,
+    MONGODB_URI: process.env.MONGODB_URI,
+    ALLOW_LOCAL_FALLBACK: process.env.ALLOW_LOCAL_FALLBACK,
+    REQUIRE_OTP_FOR_PARTNER_REGISTER: process.env.REQUIRE_OTP_FOR_PARTNER_REGISTER,
+    JWT_SECRET: process.env.JWT_SECRET,
+    ADMIN_PASSWORD: process.env.ADMIN_PASSWORD,
+    SETU_SELF_AI_ONLY: process.env.SETU_SELF_AI_ONLY,
+    SETU_LOCAL_DEMO_ACCOUNTS: process.env.SETU_LOCAL_DEMO_ACCOUNTS,
+    SETU_LOCAL_DEMO_DB_FILE: process.env.SETU_LOCAL_DEMO_DB_FILE,
+  };
+
+  process.env.NODE_ENV = 'test';
+  process.env.MONGODB_URI = '';
+  process.env.ALLOW_LOCAL_FALLBACK = 'true';
+  process.env.REQUIRE_OTP_FOR_PARTNER_REGISTER = 'true';
+  process.env.JWT_SECRET = 'isolated_test_jwt_secret_1234567890_abcdef';
+  process.env.ADMIN_PASSWORD = 'IsolatedTestAdminPass!99';
+  process.env.SETU_SELF_AI_ONLY = 'true';
+  process.env.SETU_LOCAL_DEMO_ACCOUNTS = 'true';
+  process.env.SETU_LOCAL_DEMO_DB_FILE = tmpDb;
+
+  // Clear server cache so env applies cleanly
+  for (const key of Object.keys(require.cache)) {
+    if (key.includes(path.join('SETU1', 'backend'))) delete require.cache[key];
+  }
+  const app = require(path.join(ROOT, 'backend', 'server.js'));
+  const server = http.createServer(app);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    // /api/health must not expose host or modelsLoaded
+    const hRes = await fetch(`${base}/api/health`);
+    assert.equal(hRes.status, 200);
+    const hJson = await hRes.json();
+    const hStr = JSON.stringify(hJson);
+    assert.ok(!/mongodb\.net/i.test(hStr), 'health must not leak mongodb.net');
+    assert.equal(hJson.database?.host, undefined, 'health must not expose database.host');
+    assert.equal(hJson.database?.modelsLoaded, undefined, 'health must not expose modelsLoaded');
+
+    // /api/rates must return 200
+    const rRes = await fetch(`${base}/api/rates`);
+    assert.equal(rRes.status, 200);
+
+    // REQUIRE_OTP_FOR_PARTNER_REGISTER=true must block unauth registration with 401
+    const regRes = await fetch(`${base}/api/partners/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Test', phone: '9876543210', role: 'CONTRACTOR' }),
+    });
+    assert.equal(regRes.status, 401, `expected 401 when REQUIRE_OTP_FOR_PARTNER_REGISTER=true, got ${regRes.status}`);
+
+    // Live /api/ai/setu-chat arithmetic-only check
+    const aiRes = await fetch(`${base}/api/ai/setu-chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messages: [{ role: 'user', text: 'Mera budget ₹12,000 hai. Carpenter ₹900 aur helper ₹500 per day, dono 2 din. 2 plywood sheet ₹2450 each. Sirf total aur bachat batao, design mat banana.' }],
+      }),
+    });
+    assert.equal(aiRes.status, 200);
+    const aiJson = await aiRes.json();
+    assert.ok(aiJson.data?.replyText?.includes('7,700'), `expected 7,700 in replyText, got: ${aiJson.data?.replyText}`);
+    assert.ok(aiJson.data?.replyText?.includes('4,300'), `expected 4,300 in replyText, got: ${aiJson.data?.replyText}`);
+    assert.equal(aiJson.data?.threeWayQuotations, undefined, 'arithmetic-only must NOT return threeWayQuotations');
+    assert.equal(aiJson.data?.visualPreviewReady, false);
+
+    // End-to-end Admin KYC isolation across 3 email-only applicants with blank login phones
+    const adminLogin = await fetch(`${base}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'setu', password: process.env.ADMIN_PASSWORD }),
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminTok = (await adminLogin.json()).token;
+
+    // Seed 3 distinct email-only users directly into isolated temp db (blank login phone, shared/distinct contactMobile)
+    const db = JSON.parse(fs.readFileSync(tmpDb, 'utf8'));
+    db.users.push(
+      { id: 'u_e1', setuId: 'SETU-PRO-E1', name: 'Assessor One', role: 'CONTRACTOR', phone: '', contactMobile: '9876543211', contactMobileVerified: false, email: 'e1@test.local', kycVerified: false, contractorId: 'c_e1' },
+      { id: 'u_e2', setuId: 'SETU-ATZ-E2', name: 'Hiring Co', role: 'CONTRACTOR', phone: '', contactMobile: '9876543212', contactMobileVerified: false, email: 'e2@test.local', kycVerified: false, contractorId: 'c_e2' },
+      { id: 'u_e3', setuId: 'SETU-ATZ-E3', name: 'Both Co', role: 'CONTRACTOR', phone: '', contactMobile: '9876543212', contactMobileVerified: false, email: 'e3@test.local', kycVerified: false, contractorId: 'c_e3' },
+    );
+    db.contractors.push(
+      { id: 'c_e1', customId: 'c_e1', userId: 'u_e1', name: 'Assessor One', category: 'audit_assessment', phone: '', verified: false, moderationStatus: 'PENDING' },
+      { id: 'c_e2', customId: 'c_e2', userId: 'u_e2', name: 'Hiring Co', category: 'turnkey_builder', roleMode: 'GIVER', phone: '', verified: false, moderationStatus: 'PENDING' },
+      { id: 'c_e3', customId: 'c_e3', userId: 'u_e3', name: 'Both Co', category: 'turnkey_builder', roleMode: 'BOTH', phone: '', verified: false, moderationStatus: 'PENDING' },
+    );
+    db.kycApplications.push(
+      { id: 'kyc_e1', customId: 'kyc_e1', userId: 'u_e1', name: 'Assessor One', role: 'CONTRACTOR', tradeOrShop: 'Audit', phone: '', docNumber: 'PAN: XXXXXX111A', status: 'PENDING' },
+      { id: 'kyc_e2', customId: 'kyc_e2', userId: 'u_e2', name: 'Hiring Co', role: 'CONTRACTOR', tradeOrShop: 'Hiring', phone: '', docNumber: 'PAN: XXXXXX222B', status: 'PENDING' },
+      { id: 'kyc_e3', customId: 'kyc_e3', userId: 'u_e3', name: 'Both Co', role: 'CONTRACTOR', tradeOrShop: 'Both', phone: '', docNumber: 'PAN: XXXXXX333C', status: 'PENDING' },
+    );
+    fs.writeFileSync(tmpDb, JSON.stringify(db));
+
+    // Metrics must return exactly 3 rows (not 6!) and match exact owning emails
+    const mRes = await fetch(`${base}/api/admin/metrics`, {
+      headers: { Authorization: `Bearer ${adminTok}` },
+    });
+    assert.equal(mRes.status, 200);
+    const mJson = await mRes.json();
+    assert.equal(mJson.kycApplications.length, 3, `expected 3 kyc rows, got ${mJson.kycApplications.length}`);
+    const rowE2 = mJson.kycApplications.find((k) => k.customId === 'kyc_e2');
+    assert.equal(rowE2.fullProfileData.email, 'e2@test.local', 'kyc_e2 must join strictly to e2@test.local');
+
+    // Approve MIDDLE record (kyc_e2) ONLY — e1 and e3 MUST stay PENDING / unverified!
+    const approveRes = await fetch(`${base}/api/admin/kyc/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({ id: 'kyc_e2', action: 'APPROVED' }),
+    });
+    assert.equal(approveRes.status, 200);
+
+    // Verify repeat approval is idempotent
+    const repeatRes = await fetch(`${base}/api/admin/kyc/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({ id: 'kyc_e2', action: 'APPROVED' }),
+    });
+    assert.equal(repeatRes.status, 200);
+    assert.equal((await repeatRes.json()).alreadyProcessed, true);
+
+    const dbAfter = JSON.parse(fs.readFileSync(tmpDb, 'utf8'));
+    assert.equal(dbAfter.users.find((u) => u.id === 'u_e1').kycVerified, false);
+    assert.equal(dbAfter.users.find((u) => u.id === 'u_e2').kycVerified, true);
+    assert.equal(dbAfter.users.find((u) => u.id === 'u_e3').kycVerified, false);
+    assert.equal(dbAfter.contractors.find((c) => c.id === 'c_e1').verified, false);
+    assert.equal(dbAfter.contractors.find((c) => c.id === 'c_e2').verified, true);
+    assert.equal(dbAfter.contractors.find((c) => c.id === 'c_e3').verified, false);
+
+    // Reject kyc_e3 ONLY — kyc_e2 must remain APPROVED, kyc_e1 must remain PENDING
+    const rejRes = await fetch(`${base}/api/admin/kyc/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({ id: 'kyc_e3', action: 'REJECTED', reviewerNotes: 'Need clearer doc' }),
+    });
+    assert.equal(rejRes.status, 200);
+    const dbAfterRej = JSON.parse(fs.readFileSync(tmpDb, 'utf8'));
+    assert.equal(dbAfterRej.contractors.find((c) => c.id === 'c_e1').moderationStatus, 'PENDING');
+    assert.equal(dbAfterRej.contractors.find((c) => c.id === 'c_e2').moderationStatus, 'APPROVED');
+    assert.equal(dbAfterRej.contractors.find((c) => c.id === 'c_e3').moderationStatus, 'SUSPENDED');
+
+    // Orphan KYC (missing userId) must be REJECTED with 409 before any write (even if phone matches a legacy user!)
+    dbAfterRej.users.push({ id: 'u_leg', setuId: 'SETU-PRO-L', name: 'Legacy', role: 'CONTRACTOR', phone: '9876599999', phoneVerified: true, kycVerified: false, contractorId: 'c_leg' });
+    dbAfterRej.contractors.push({ id: 'c_leg', customId: 'c_leg', userId: 'u_leg', name: 'Legacy', category: 'plumber', phone: '9876599999', verified: false, moderationStatus: 'PENDING' });
+    dbAfterRej.kycApplications.push({ id: 'kyc_orphan', customId: 'kyc_orphan', userId: '', name: 'Orphan', role: 'CONTRACTOR', tradeOrShop: 'Test', phone: '9876599999', docNumber: 'PAN: XXXXXX999Z', status: 'PENDING' });
+    fs.writeFileSync(tmpDb, JSON.stringify(dbAfterRej));
+
+    const orphanRes = await fetch(`${base}/api/admin/kyc/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({ id: 'kyc_orphan', action: 'APPROVED' }),
+    });
+    assert.equal(orphanRes.status, 409, 'orphan KYC must be blocked with 409');
+    const dbAfterOrphan = JSON.parse(fs.readFileSync(tmpDb, 'utf8'));
+    assert.equal(dbAfterOrphan.contractors.find((c) => c.id === 'c_leg').verified, false, 'legacy user must NOT be touched by orphan approval');
+
+    // Reverse: test Supplier 0 km pickup, Turnkey BOTH scope + blank budget, idempotent retry (with REQUIRE_OTP_FOR_PARTNER_REGISTER temporarily off)
+    process.env.REQUIRE_OTP_FOR_PARTNER_REGISTER = 'false';
+    const supIdemKey = 'idem_sup_zero_km_1';
+    const supReg = await fetch(`${base}/api/partners/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-idempotency-key': supIdemKey },
+      body: JSON.stringify({
+        name: 'Zero KM Store',
+        role: 'VENDOR',
+        partnerTier: 'SUPPLIER',
+        phone: '9876511111',
+        deliveryRadiusKm: 0,
+        storeName: 'Zero KM Traders',
+        city: 'Bhopal',
+      }),
+    });
+    assert.equal(supReg.status, 200);
+    const supJson = await supReg.json();
+    assert.equal(supJson.supplier?.coverageRadiusKm, 0, 'deliveryRadiusKm=0 must stay 0 (not 10 or 25)');
+    assert.equal(supJson.material?.bulkOffer, 'पिकअप केवल (0 km)');
+
+    // Idempotent retry must replay SAME applicationRefId without creating duplicates
+    const supRegRetry = await fetch(`${base}/api/partners/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-idempotency-key': supIdemKey },
+      body: JSON.stringify({ name: 'Zero KM Store', role: 'VENDOR', partnerTier: 'SUPPLIER', phone: '9876511111', deliveryRadiusKm: 0 }),
+    });
+    assert.equal(supRegRetry.status, 200);
+    const supRetryJson = await supRegRetry.json();
+    assert.equal(supRetryJson.idempotentReplay, true);
+    assert.equal(supRetryJson.applicationRefId, supJson.applicationRefId);
+
+    const bothReg = await fetch(`${base}/api/partners/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-idempotency-key': 'idem_both_1' },
+      body: JSON.stringify({
+        name: 'Both Co Ltd',
+        role: 'CONTRACTOR',
+        partnerTier: 'TURNKEY_CONTRACTOR',
+        roleMode: 'BOTH',
+        neededWorkersScope: 'Need 5 auditors in Bhopal',
+        projectBrief: 'Provide civil quality audits',
+        phone: '9876522222',
+        minProjectBudget: '',
+        city: 'Bhopal',
+      }),
+    });
+    assert.equal(bothReg.status, 200);
+    const bothJson = await bothReg.json();
+    assert.equal(bothJson.contractor?.minProjectBudget, 0, 'blank minProjectBudget must stay 0 (not 50000)');
+
+    // Check CUSTOMER Open Job post + matching vs unrelated partner visibility
+    const custToken = require(path.join(ROOT, 'backend', 'auth.js')).createToken({
+      userId: 'u_cust_1',
+      phone: '9876533333',
+      name: 'Test Customer',
+      role: 'CUSTOMER',
+      setuId: 'SETU-CUST-1',
+    });
+    const jobRes = await fetch(`${base}/api/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${custToken}` },
+      body: JSON.stringify({
+        postKind: 'CLIENT_WORK',
+        title: 'AC Not Cooling / Gas Leak',
+        category: 'ac_repair',
+        description: 'No cooling in split AC',
+        city: 'Bhopal',
+        locality: 'MP Nagar',
+      }),
+    });
+    assert.equal(jobRes.status, 200);
+    const jobJson = await jobRes.json();
+    const createdJobId = jobJson.job?.id || jobJson.data?.id;
+    assert.ok(createdJobId, 'customer open job must return persisted id');
+
+    const matchJobs = await (await fetch(`${base}/api/jobs?category=ac_repair`)).json();
+    const unrelatedJobs = await (await fetch(`${base}/api/jobs?category=plumber`)).json();
+    assert.ok(matchJobs.data.some((j) => j.id === createdJobId), 'matching category must see open job');
+    assert.ok(!unrelatedJobs.data.some((j) => j.id === createdJobId), 'unrelated category must NOT see open job');
+  } finally {
+    await new Promise((r) => server.close(r));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});

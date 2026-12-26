@@ -59,15 +59,15 @@ export const QuickServiceModal: React.FC<QuickServiceModalProps> = ({
   const [contactPhone, setContactPhone] = useState('');
   const [phoneError, setPhoneError] = useState('');
   const [isMatching, setIsMatching] = useState(false);
-  const [activeTtlSeconds, setActiveTtlSeconds] = useState<number>(180);
+  const [activeTtlSeconds, setActiveTtlSeconds] = useState<number | null>(null);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || activeTtlSeconds === null || activeTtlSeconds <= 0) return;
     const t = setInterval(() => {
-      setActiveTtlSeconds((prev) => (prev > 1 ? prev - 1 : 180));
+      setActiveTtlSeconds((prev) => (prev !== null && prev > 1 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(t);
-  }, [visible]);
+  }, [visible, activeTtlSeconds]);
 
   useEffect(() => {
     if (!visible) return;
@@ -91,12 +91,13 @@ export const QuickServiceModal: React.FC<QuickServiceModalProps> = ({
     [contractors, selectedService, currentLocation]
   );
 
-  const rawLoc = (currentLocation || '').split('•')[0].trim();
+  const rawLoc = (currentLocation || '').split('•')[0].replace(/^[\s,]+|[\s,]+$/g, '').trim();
+  const safeRawLoc = rawLoc && !/^[,.\-\s]+$/.test(rawLoc) ? rawLoc : '';
   const cleanLoc = pickLang(
     lang,
-    rawLoc || 'आपका क्षेत्र',
-    rawLoc ? rawLoc.replace(/\s*\([^)]*\)\s*/g, ' ').trim() : 'your area',
-    rawLoc ? rawLoc.replace(/\s*\([^)]*\)\s*/g, ' ').trim() : 'aapka area'
+    safeRawLoc || 'आपका क्षेत्र',
+    safeRawLoc ? safeRawLoc.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '').trim() || 'your area' : 'your area',
+    safeRawLoc ? safeRawLoc.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '').trim() || 'aapka area' : 'aapka area'
   );
   const topMatchedPro = quickMatch.matchedPros[0] || null;
   const activeSlotObj = VISIT_SLOTS.find((s) => s.id === selectedSlotId) || VISIT_SLOTS[0];
@@ -161,6 +162,9 @@ export const QuickServiceModal: React.FC<QuickServiceModalProps> = ({
         isGuest ? cleanP : undefined
       );
       if (ok !== false) {
+        if (!scheduleSlot && topMatchedPro) {
+          setActiveTtlSeconds(180);
+        }
         onClose();
       }
     } finally {
@@ -250,7 +254,9 @@ export const QuickServiceModal: React.FC<QuickServiceModalProps> = ({
                     <Text style={[styles.serviceTitle, isSelected && styles.serviceTitleActive]}>{sTitle}</Text>
                     <View style={styles.serviceMetaRow}>
                       <Text style={styles.etaText}>{sTime}</Text>
-                      <Text style={styles.priceText}>₹{s.startingPrice}+</Text>
+                      <Text style={styles.priceText}>
+                        {pickLang(lang, `₹${s.startingPrice} से`, `from ₹${s.startingPrice}`, `from ₹${s.startingPrice}`)}
+                      </Text>
                     </View>
                   </TouchableOpacity>
                 );
@@ -378,12 +384,19 @@ export const QuickServiceModal: React.FC<QuickServiceModalProps> = ({
             <View style={styles.guaranteeRow}>
               <SetuIcon name="shield-check" size={16} color="#16A34A" />
               <Text style={styles.guaranteeText}>
-                {pickLang(
-                  lang,
-                  `180 सेकंड TTL लाइव डिस्पैच विंडो (${activeTtlSeconds}s) • काम पूरा होने पर ही भुगतान करें।`,
-                  `180s Auto-Reassign Dispatch Window (${activeTtlSeconds}s) • Pay only after work completion.`,
-                  `180s Quick Dispatch (${activeTtlSeconds}s) • Kaam poora hone par payment.`
-                )}
+                {activeTtlSeconds !== null
+                  ? pickLang(
+                      lang,
+                      `डिस्पैच विंडो सक्रिय: ${activeTtlSeconds}s शेष • काम पूरा होने पर ही भुगतान करें।`,
+                      `Dispatch active: ${activeTtlSeconds}s remaining • Pay only after work completion.`,
+                      `Dispatch active: ${activeTtlSeconds}s bache • Kaam ke baad payment.`
+                    )
+                  : pickLang(
+                      lang,
+                      `कोई अग्रिम शुल्क नहीं — प्रो स्वीकार होने के बाद ही 180s टाइमर शुरू होगा।`,
+                      `Countdown starts only after server dispatch • Pay only after work completion.`,
+                      `Timer request confirm hone ke baad hi shuru hoga • Kaam ke baad payment.`
+                    )}
               </Text>
             </View>
 
