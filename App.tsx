@@ -289,14 +289,23 @@ function AppContent() {
 
   React.useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      document.title =
-        language === 'en'
-          ? 'SETU — Skilled Pros, Rates & Turnkey Projects'
-          : language === 'hinglish'
-          ? 'SETU — Karigar, Rates & Turnkey Projects'
-          : 'SETU — कारीगर • सामग्री • टर्नकी प्रोजेक्ट';
+      if (appVariant === 'partner') {
+        document.title =
+          language === 'en'
+            ? 'SETU Partner — Jobs, Bids & SETU AI'
+            : language === 'hinglish'
+            ? 'SETU Partner — Kaam, Bids & SETU AI'
+            : 'SETU Partner — काम, लीड्स & SETU AI';
+      } else {
+        document.title =
+          language === 'en'
+            ? 'SETU — Skilled Pros, Rates & Turnkey Projects'
+            : language === 'hinglish'
+            ? 'SETU — Karigar, Rates & Turnkey Projects'
+            : 'SETU — कारीगर • सामग्री • टर्नकी प्रोजेक्ट';
+      }
     }
-  }, [language]);
+  }, [language, appVariant]);
   const [bottomTab, setBottomTab] = useState<NavTabType>(() => {
     if (initialHash.includes('quick')) return 'quick';
     if (hashMatchesTag(initialHash, 'ai') || hashMatchesTag(initialHash, 'ai-video') || initialHash.includes('estimator')) return 'estimator';
