@@ -1946,6 +1946,14 @@ export const ApiService = {
     });
   },
 
+  createOfficialSetuJob: async (payload: any) => {
+    return ApiService.requestJson('/admin/jobs/official', {
+      method: 'POST',
+      headers: ApiService.getHeaders(),
+      body: JSON.stringify(payload),
+    });
+  },
+
   submitJobBid: async (jobId: string, payload: any) => {
     return ApiService.requestJson(`/jobs/${encodeURIComponent(jobId)}/bids`, {
       method: 'POST',

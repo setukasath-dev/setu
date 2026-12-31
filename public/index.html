@@ -20,8 +20,23 @@
     <meta name="twitter:description" content="Find Aadhaar-verified local pros, transparent city mandi rates, and turnkey teams across India." />
     <meta name="twitter:image" content="https://setu-1-nine.vercel.app/icon-192.png" />
 
-    <!-- PWA & App Icons -->
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- PWA & App Icons (auto-switches to dedicated SETU Partner manifest on ?app=partner or /partner-app) -->
+    <link rel="manifest" id="setu-manifest" href="/manifest.webmanifest" />
+    <script>
+      (function () {
+        try {
+          var q = new URLSearchParams(window.location.search || '');
+          var isP = (q.get('app') || '').toLowerCase() === 'partner' ||
+            window.location.hostname.toLowerCase().indexOf('partner.') === 0 ||
+            window.location.pathname.toLowerCase().indexOf('/partner-app') === 0;
+          if (isP) {
+            document.title = 'SETU Partner — Kaam, Bids & SETU AI';
+            var m = document.getElementById('setu-manifest');
+            if (m) m.setAttribute('href', '/manifest-partner.webmanifest');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="icon" type="image/png" sizes="48x48" href="/favicon.png" />
     <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
 

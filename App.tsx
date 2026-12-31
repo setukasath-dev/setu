@@ -30,6 +30,9 @@ const PartnerRegistrationModal = React.lazy(() =>
 const Setu3DVideoStudioModal = React.lazy(() =>
   import('./src/components/Setu3DVideoStudioModal').then((m) => ({ default: m.Setu3DVideoStudioModal }))
 );
+const SetuAIStudioModal = React.lazy(() =>
+  import('./src/components/SetuAIStudioModal').then((m) => ({ default: m.SetuAIStudioModal }))
+);
 import { LocationPickerModal } from './src/components/LocationPickerModal';
 import { WorkWithUsModal } from './src/components/WorkWithUsModal';
 import { CustomerProfileModal } from './src/components/CustomerProfileModal';
@@ -214,6 +217,25 @@ function AppContent() {
     return savedScreenState?.activeModal === 'ai-video';
   });
   const [studio3DPrefill, setStudio3DPrefill] = useState<{ photoBase64?: string; prompt?: string; sourceMode?: 'photo' | 'video_call' | 'size' } | null>(null);
+  const [showPartnerAiModal, setShowPartnerAiModal] = useState(false);
+  const [partnerAiPrompt, setPartnerAiPrompt] = useState('');
+  const handleOpenPartnerAi = (prompt?: string) => {
+    setPartnerAiPrompt(prompt || '');
+    setShowPartnerAiModal(true);
+  };
+
+  React.useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    if (appVariant === 'partner') {
+      document.title = 'SETU Partner — Kaam, Bids & SETU AI';
+      const link = document.querySelector('link[rel="manifest"]');
+      if (link) link.setAttribute('href', '/manifest-partner.webmanifest');
+    } else {
+      document.title = 'SETU — कारीगर • सामग्री • टर्नकी प्रोजेक्ट';
+      const link = document.querySelector('link[rel="manifest"]');
+      if (link) link.setAttribute('href', '/manifest.webmanifest');
+    }
+  }, [appVariant]);
   const handleOpen3DVideoStudio = (photoBase64?: string, prompt?: string, sourceMode?: 'photo' | 'video_call' | 'size') => {
     setStudio3DPrefill(photoBase64 || prompt || sourceMode ? { photoBase64, prompt, sourceMode } : null);
     setShow3DVideoStudio(true);
@@ -1740,6 +1762,7 @@ function AppContent() {
                 isRefreshing={isRefreshing}
                 currentUser={currentUser}
                 language={language}
+                onOpenAiHelper={handleOpenPartnerAi}
               />
             </React.Suspense>
           );
@@ -1759,6 +1782,7 @@ function AppContent() {
               onRefreshData={handleRefreshAll}
               isRefreshing={isRefreshing}
               currentUser={currentUser}
+              onOpenAiHelper={handleOpenPartnerAi}
             />
           </React.Suspense>
         )}
@@ -1772,12 +1796,67 @@ function AppContent() {
       </View>
 
       {/* 5. Sleek Mobile Bottom Navigation Bar for Customer */}
-      {currentRole === 'CUSTOMER' && (
+      {currentRole === 'CUSTOMER' && appVariant !== 'partner' && (
         <BottomNavBar
           language={language}
           activeTab={bottomTab}
           onTabPress={handleBottomTabPress}
         />
+      )}
+
+      {/* Partner-Dedicated Floating SETU AI Assistant (Only helper partners need!) */}
+      {(currentRole === 'CONTRACTOR' || currentRole === 'VENDOR') && (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Open SETU AI Assistant"
+          onPress={() => handleOpenPartnerAi('')}
+          activeOpacity={0.9}
+          style={{
+            position: 'absolute',
+            right: 16,
+            bottom: 22,
+            zIndex: 900,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            backgroundColor: '#0F172A',
+            borderWidth: 2,
+            borderColor: '#EAB308',
+            paddingHorizontal: 14,
+            paddingVertical: 11,
+            borderRadius: 999,
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.25,
+            shadowRadius: 8,
+            elevation: 8,
+          }}
+        >
+          <SetuIcon name="sparkles" size={16} color="#FACC15" />
+          <Text style={{ color: '#FACC15', fontSize: 13, fontWeight: '900' }}>
+            {pickLang(language, 'SETU AI मदद', 'SETU AI', 'SETU AI')}
+          </Text>
+        </TouchableOpacity>
+      )}
+
+      {showPartnerAiModal && (
+        <React.Suspense fallback={null}>
+          <SetuAIStudioModal
+            visible={showPartnerAiModal}
+            onClose={() => {
+              setShowPartnerAiModal(false);
+              setPartnerAiPrompt('');
+            }}
+            language={language}
+            currentLocation={currentLocation}
+            contractors={contractors}
+            materials={materials}
+            initialPrompt={partnerAiPrompt}
+            onBookContractor={() => {}}
+            onFilterCategory={() => {}}
+            currentUser={currentUser}
+          />
+        </React.Suspense>
       )}
 
       {/* Work With Us (3-Tier Partner Network) Modal */}

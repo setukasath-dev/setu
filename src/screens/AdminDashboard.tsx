@@ -192,6 +192,20 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
   const [inspectedDocLoading, setInspectedDocLoading] = useState(false);
   const [adminJobs, setAdminJobs] = useState<JobPostItem[]>([]);
   const [adminJobFilter, setAdminJobFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
+  const [showOfficialJobForm, setShowOfficialJobForm] = useState(false);
+  const [officialJobSubmitting, setOfficialJobSubmitting] = useState(false);
+  const [officialJobForm, setOfficialJobForm] = useState({
+    title: '',
+    category: 'plumber',
+    targetAudience: 'CONTRACTOR' as 'CONTRACTOR' | 'VENDOR' | 'ALL_MATCHED',
+    city: 'All India',
+    workersNeeded: '1',
+    durationDays: '',
+    rateType: 'FIXED' as 'FIXED' | 'DAILY' | 'PER_UNIT' | 'MONTHLY',
+    budget: '',
+    requiredSkillsText: '',
+    description: '',
+  });
   const [jobModNotesMap, setJobModNotesMap] = useState<Record<string, string>>({});
   const [jobModLock, setJobModLock] = useState<Record<string, boolean>>({});
   const [disputeNotesMap, setDisputeNotesMap] = useState<Record<string, string>>({});
@@ -1587,6 +1601,185 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
           </Text>
 
           <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
+          {/* Official SETU Company Direct Job Post Desk (Auto-approved, strict category-matched delivery) */}
+          <View style={{ backgroundColor: isDark ? 'rgba(234,179,8,0.12)' : '#FEFCE8', borderWidth: 1.5, borderColor: '#EAB308', borderRadius: 12, padding: 12, marginTop: 10, marginBottom: 12, gap: 8 }}>
+            <TouchableOpacity
+              onPress={() => setShowOfficialJobForm((v) => !v)}
+              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+              activeOpacity={0.8}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 13, fontWeight: '900', color: isDark ? '#FACC15' : '#854D0E' }}>
+                  🏢 {pickLang(language, 'SETU Official Company से नई जॉब पोस्ट करें', 'Post Job as SETU Official Company', 'SETU Official Se Nayi Job Post Karein')}
+                </Text>
+                <Text style={{ fontSize: 12, color: isDark ? '#E2E8F0' : '#713F12', marginTop: 2 }}>
+                  {pickLang(language, 'ID: SETU-COMPANY-OFFICIAL • सीधे उसी श्रेणी के पार्टनर डैशबोर्ड में लाइव दिखेगी', 'ID: SETU-COMPANY-OFFICIAL • Appears strictly in matching category partner dashboards', 'Sirf matching category partners ko dikhegi')}
+                </Text>
+              </View>
+              <Ionicons name={showOfficialJobForm ? 'chevron-up' : 'chevron-down'} size={20} color={isDark ? '#FACC15' : '#854D0E'} />
+            </TouchableOpacity>
+
+            {showOfficialJobForm && (
+              <View style={{ gap: 8, marginTop: 4 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {([
+                    { id: 'CONTRACTOR' as const, label: '👷 Karigar / Turnkey' },
+                    { id: 'VENDOR' as const, label: '🏪 Supplier Store' },
+                    { id: 'ALL_MATCHED' as const, label: '🌐 Both (Matched)' },
+                  ]).map((aud) => (
+                    <TouchableOpacity
+                      key={aud.id}
+                      onPress={() => setOfficialJobForm((p) => ({ ...p, targetAudience: aud.id }))}
+                      style={[
+                        styles.targetChip,
+                        officialJobForm.targetAudience === aud.id && { backgroundColor: '#0F172A', borderColor: '#0F172A' },
+                      ]}
+                    >
+                      <Text style={[styles.targetChipText, officialJobForm.targetAudience === aud.id && { color: '#FFFFFF' }]}>
+                        {aud.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <TextInput
+                  style={[styles.adminInput, { backgroundColor: themeColors.surface, borderColor: themeColors.cardBorder, color: themeColors.text }]}
+                  placeholder={pickLang(language, 'जॉब शीर्षक * (उदा. 5 प्लंबर चाहिए — भोपाल प्रोजेक्ट)', 'Job Title * (e.g. Need 5 Plumbers for Site)', 'Job Title *')}
+                  placeholderTextColor="#94A3B8"
+                  value={officialJobForm.title}
+                  onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, title: v }))}
+                />
+
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                  {[
+                    { id: 'plumber', label: 'Plumber' },
+                    { id: 'electrician', label: 'Electrician' },
+                    { id: 'carpenter', label: 'Carpenter' },
+                    { id: 'mason', label: 'Mason' },
+                    { id: 'painter', label: 'Painter' },
+                    { id: 'ac_repair', label: 'AC Repair' },
+                    { id: 'audit_assessment', label: 'Audit / Assessor' },
+                    { id: 'it_digital', label: 'IT / Digital' },
+                    { id: 'turnkey_builder', label: 'Turnkey' },
+                    { id: 'wedding_tent', label: 'Events' },
+                    { id: 'cleaning', label: 'Cleaning' },
+                    { id: 'transport', label: 'Transport' },
+                    { id: 'general', label: 'Supplier / General' },
+                    { id: 'cement', label: 'Cement Supply' },
+                    { id: 'hardware', label: 'Hardware Supply' },
+                  ].map((cat) => (
+                    <TouchableOpacity
+                      key={cat.id}
+                      onPress={() => setOfficialJobForm((p) => ({ ...p, category: cat.id }))}
+                      style={[
+                        styles.targetChip,
+                        officialJobForm.category === cat.id && { backgroundColor: '#EAB308', borderColor: '#CA8A04' },
+                      ]}
+                    >
+                      <Text style={[styles.targetChipText, officialJobForm.category === cat.id && { color: '#111827', fontWeight: '900' }]}>
+                        {cat.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    style={[styles.adminInput, { flex: 1, backgroundColor: themeColors.surface, borderColor: themeColors.cardBorder, color: themeColors.text }]}
+                    placeholder="City (e.g. Bhopal / All India)"
+                    placeholderTextColor="#94A3B8"
+                    value={officialJobForm.city}
+                    onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, city: v }))}
+                  />
+                  <TextInput
+                    style={[styles.adminInput, { width: 95, backgroundColor: themeColors.surface, borderColor: themeColors.cardBorder, color: themeColors.text }]}
+                    placeholder="Workers"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                    value={officialJobForm.workersNeeded}
+                    onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, workersNeeded: v.replace(/\D/g, '') }))}
+                  />
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    style={[styles.adminInput, { flex: 1, backgroundColor: themeColors.surface, borderColor: themeColors.cardBorder, color: themeColors.text }]}
+                    placeholder="Budget / Rate ₹ (Optional)"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                    value={officialJobForm.budget}
+                    onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, budget: v.replace(/\D/g, '') }))}
+                  />
+                  <TextInput
+                    style={[styles.adminInput, { width: 100, backgroundColor: themeColors.surface, borderColor: themeColors.cardBorder, color: themeColors.text }]}
+                    placeholder="Days"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                    value={officialJobForm.durationDays}
+                    onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, durationDays: v.replace(/\D/g, '') }))}
+                  />
+                </View>
+
+                <TextInput
+                  style={[styles.adminInput, { backgroundColor: themeColors.surface, borderColor: themeColors.cardBorder, color: themeColors.text }]}
+                  placeholder="Extra Skill Tags (comma separated, optional)"
+                  placeholderTextColor="#94A3B8"
+                  value={officialJobForm.requiredSkillsText}
+                  onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, requiredSkillsText: v }))}
+                />
+
+                <TextInput
+                  style={[styles.adminInput, { minHeight: 70, textAlignVertical: 'top', backgroundColor: themeColors.surface, borderColor: themeColors.cardBorder, color: themeColors.text }]}
+                  multiline
+                  placeholder="Work description, site scope & deliverables *"
+                  placeholderTextColor="#94A3B8"
+                  value={officialJobForm.description}
+                  onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, description: v }))}
+                />
+
+                <TouchableOpacity
+                  disabled={officialJobSubmitting}
+                  style={{ backgroundColor: '#EAB308', borderRadius: 10, paddingVertical: 12, alignItems: 'center', minHeight: 46, justifyContent: 'center' }}
+                  onPress={async () => {
+                    if (officialJobForm.title.trim().length < 3) {
+                      showAppAlert('शीर्षक अनिवार्य', 'कृपया जॉब का स्पष्ट शीर्षक (कम से कम 3 अक्षर) दर्ज करें।');
+                      return;
+                    }
+                    setOfficialJobSubmitting(true);
+                    try {
+                      const res = await ApiService.createOfficialSetuJob({
+                        title: officialJobForm.title.trim(),
+                        category: officialJobForm.category,
+                        targetAudience: officialJobForm.targetAudience,
+                        city: officialJobForm.city.trim() || 'All India',
+                        workersNeeded: Math.max(1, Number(officialJobForm.workersNeeded) || 1),
+                        durationDays: officialJobForm.durationDays ? Number(officialJobForm.durationDays) : null,
+                        rateType: officialJobForm.rateType,
+                        budget: officialJobForm.budget ? Number(officialJobForm.budget) : null,
+                        requiredSkillsText: officialJobForm.requiredSkillsText.trim(),
+                        description: officialJobForm.description.trim() || officialJobForm.title.trim(),
+                      });
+                      if (res?.success) {
+                        showAppToast('✅ SETU Official जॉब लाइव हुई', `सिर्फ ${officialJobForm.category} श्रेणी के पार्टनर को दिखेगी!`, 'success');
+                        setOfficialJobForm((p) => ({ ...p, title: '', budget: '', durationDays: '', requiredSkillsText: '', description: '' }));
+                        setShowOfficialJobForm(false);
+                        await loadLiveMetrics();
+                      } else {
+                        showAppAlert('त्रुटि', res?.error || 'जॉब पोस्ट नहीं हो सकी।');
+                      }
+                    } finally {
+                      setOfficialJobSubmitting(false);
+                    }
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '900', color: '#111827' }}>
+                    {officialJobSubmitting ? 'पोस्ट हो रहा है...' : '🏢 SETU Official से लाइव पोस्ट करें'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+
             {(['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as const).map((st) => {
               const cnt =
                 st === 'ALL'
@@ -1630,6 +1823,11 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
                   <View style={styles.kycTopRow}>
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
+                        {j.isOfficialSetu && (
+                          <View style={{ backgroundColor: '#FEF08A', borderWidth: 1, borderColor: '#CA8A04', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
+                            <Text style={{ fontSize: 12, fontWeight: '900', color: '#854D0E' }}>🏢 SETU OFFICIAL</Text>
+                          </View>
+                        )}
                         <View
                           style={{
                             backgroundColor: isTurnkeyHiring ? '#EDE9FE' : '#DBEAFE',

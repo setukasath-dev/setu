@@ -1,5 +1,6 @@
 const { validateGstin, validateIfsc, validateUpi, validateBankAccount } = require('../shared/kycValidators');
 const crypto = require('crypto');
+const { OFFICIAL_SETU_COMPANY, doesJobMatchPartnerTags } = require('../shared/officialCompany');
 const fs = require('fs');
 const path = require('path');
 const { scoreSearchMatch, normalizeSearchQuery } = require('../shared/searchNormalizer');
@@ -999,6 +1000,39 @@ function registerP3Routes(app, deps) {
         bids = localData.bids || [];
       }
 
+      // Load persisted partner profile for strict server-side category filtering
+      const callerRoleUpper = String(req.user?.role || '').toUpperCase();
+      let callerPartnerProfile = null;
+      if (!mine && ['CONTRACTOR', 'VENDOR'].includes(callerRoleUpper)) {
+        if (getDbStatus().isMongoConnected) {
+          if (callerRoleUpper === 'CONTRACTOR' && models.Contractor) {
+            const orQ = [];
+            if (req.user.contractorId) orQ.push({ customId: req.user.contractorId });
+            if (req.user.userId) orQ.push({ userId: req.user.userId });
+            if (orQ.length > 0) callerPartnerProfile = await models.Contractor.findOne({ $or: orQ }).lean();
+          } else if (callerRoleUpper === 'VENDOR' && models.Supplier) {
+            const orQ = [];
+            if (req.user.supplierId) orQ.push({ customId: req.user.supplierId });
+            if (req.user.userId) orQ.push({ userId: req.user.userId });
+            if (orQ.length > 0) callerPartnerProfile = await models.Supplier.findOne({ $or: orQ }).lean();
+          }
+        } else {
+          const localData = readLocalDb();
+          if (callerRoleUpper === 'CONTRACTOR') {
+            callerPartnerProfile = (localData.contractors || []).find(
+              (c) => (req.user.contractorId && (c.customId === req.user.contractorId || c.id === req.user.contractorId)) || (req.user.userId && c.userId === req.user.userId)
+            ) || null;
+          } else if (callerRoleUpper === 'VENDOR') {
+            callerPartnerProfile = (localData.suppliers || []).find(
+              (s) => (req.user.supplierId && (s.customId === req.user.supplierId || s.id === req.user.supplierId)) || (req.user.userId && s.userId === req.user.userId)
+            ) || null;
+          }
+        }
+        if (!callerPartnerProfile && req.user.category) {
+          callerPartnerProfile = { category: req.user.category, services: [req.user.category] };
+        }
+      }
+
       const filtered = jobs.filter((j) => {
         if (mine && req.user) {
           return j.customerId === req.user.userId || (Boolean(req.user.phone) && Boolean(j.customerPhone) && j.customerPhone === req.user.phone);
@@ -1008,6 +1042,11 @@ function registerP3Routes(app, deps) {
         if (req.user?.role !== 'ADMIN' && mod !== 'APPROVED') return false;
         if (postKind && postKind !== 'ALL' && String(j.postKind || 'CLIENT_WORK').toUpperCase() !== postKind) {
           return false;
+        }
+        // STRICT SERVER-SIDE CATEGORY ISOLATION for partners (never leak unrelated categories)
+        if (callerRoleUpper === 'CONTRACTOR' || callerRoleUpper === 'VENDOR') {
+          if (j.status === 'CANCELLED') return false;
+          if (!doesJobMatchPartnerTags(j, callerPartnerProfile, callerRoleUpper)) return false;
         }
         if (category && category !== 'all') {
           const catHit =
@@ -1127,22 +1166,27 @@ function registerP3Routes(app, deps) {
         ? b.requiredSkills.slice(0, 12).map((s) => asStr(s, 80).trim()).filter(Boolean)
         : [];
 
+      const isOfficialSetuPost = isAdminCaller && Boolean(b.asOfficialSetu || b.isOfficialSetu);
+      const rawTargetAud = String(b.targetAudience || 'CONTRACTOR').toUpperCase();
+      const targetAudience = ['ALL_MATCHED', 'CONTRACTOR', 'VENDOR'].includes(rawTargetAud) ? rawTargetAud : 'CONTRACTOR';
       const job = {
         id: `job_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
         customId: '',
-        customerId: req.user.userId || req.user.setuId,
-        customerPhone: req.user.phone || '',
-        customerName: asStr(b.customerName || req.user.name || 'SETU पार्टनर', 100),
+        customerId: isOfficialSetuPost ? OFFICIAL_SETU_COMPANY.userId : (req.user.userId || req.user.setuId),
+        customerPhone: isOfficialSetuPost ? '' : (req.user.phone || ''),
+        customerName: isOfficialSetuPost ? OFFICIAL_SETU_COMPANY.name : asStr(b.customerName || req.user.name || 'SETU पार्टनर', 100),
         title: title || desc.slice(0, 60),
         category: asStr(b.category || 'all', 50),
         subCategory: asStr(b.subCategory || '', 100),
         description: desc,
-        city: asStr(b.city || 'भोपाल', 60),
+        city: asStr(b.city || 'All India', 60),
         locality: asStr(b.locality || '', 100),
         budget: b.budget !== undefined && b.budget !== null && Number(b.budget) > 0 ? Math.round(Number(b.budget)) : null,
         postKind,
-        posterRole: req.user.role || 'CUSTOMER',
-        posterCompany: asStr(b.posterCompany || req.user.tradeOrShop || req.user.name || '', 120),
+        posterRole: isOfficialSetuPost ? 'ADMIN' : (req.user.role || 'CUSTOMER'),
+        posterCompany: isOfficialSetuPost ? OFFICIAL_SETU_COMPANY.companyName : asStr(b.posterCompany || req.user.tradeOrShop || req.user.name || '', 120),
+        isOfficialSetu: isOfficialSetuPost,
+        targetAudience,
         workVolume: asStr(b.workVolume || b.measurements || '', 160),
         durationDays: b.durationDays !== undefined && b.durationDays !== null && Number(b.durationDays) > 0
           ? Math.round(Number(b.durationDays))
@@ -1197,6 +1241,102 @@ function registerP3Routes(app, deps) {
           }
         );
       }
+      return res.json({ success: true, job });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Official SETU Company direct job posting (Admin-only, auto-approved, category-isolated delivery)
+  app.post('/api/admin/jobs/official', requireAuth, requireRole('ADMIN'), async (req, res) => {
+    try {
+      const b = req.body || {};
+      const title = asStr(b.title || '', 140).trim();
+      const desc = asStr(b.description || '', 1000).trim();
+      const category = asStr(b.category || '', 60).trim().toLowerCase();
+      if (!title || title.length < 3) return res.status(400).json({ error: 'कृपया जॉब का शीर्षक (कम से कम 3 अक्षर) लिखें।' });
+      if (!category) return res.status(400).json({ error: 'कृपया श्रेणी (Category) चुनें ताकि जॉब सही पार्टनर को दिखे।' });
+
+      const rawAud = String(b.targetAudience || 'CONTRACTOR').toUpperCase();
+      const targetAudience = ['ALL_MATCHED', 'CONTRACTOR', 'VENDOR'].includes(rawAud) ? rawAud : 'CONTRACTOR';
+      const rateType = ['FIXED', 'DAILY', 'PER_UNIT', 'MONTHLY'].includes(String(b.rateType || '').toUpperCase())
+        ? String(b.rateType).toUpperCase()
+        : 'FIXED';
+      const cleanSkills = Array.isArray(b.requiredSkills)
+        ? b.requiredSkills.slice(0, 12).map((s) => asStr(s, 80).trim()).filter(Boolean)
+        : String(b.requiredSkillsText || '')
+            .split(',')
+            .map((s) => asStr(s, 80).trim())
+            .filter(Boolean)
+            .slice(0, 12);
+
+      const job = {
+        id: `setu_job_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+        customId: '',
+        customerId: OFFICIAL_SETU_COMPANY.userId,
+        customerPhone: '',
+        customerName: OFFICIAL_SETU_COMPANY.name,
+        posterRole: 'ADMIN',
+        posterCompany: OFFICIAL_SETU_COMPANY.companyName,
+        isOfficialSetu: true,
+        targetAudience,
+        postKind: 'TURNKEY_HIRING',
+        title,
+        category,
+        subCategory: asStr(b.subCategory || '', 100),
+        projectDomainId: asStr(b.projectDomainId || '', 60),
+        description: desc || title,
+        city: asStr(b.city || 'All India', 60).trim() || 'All India',
+        locality: asStr(b.locality || '', 100).trim(),
+        budget: b.budget !== undefined && b.budget !== null && Number(b.budget) > 0 ? Math.round(Number(b.budget)) : null,
+        rateType,
+        rateDisplay: asStr(b.rateDisplay || '', 80).trim(),
+        durationDays: b.durationDays !== undefined && b.durationDays !== null && Number(b.durationDays) > 0 ? Math.round(Number(b.durationDays)) : null,
+        workersNeeded: Math.max(1, Math.min(500, Math.round(Number(b.workersNeeded) || 1))),
+        workVolume: asStr(b.workVolume || '', 160).trim(),
+        requiredSkills: cleanSkills,
+        customFormFields: [],
+        moderationStatus: 'APPROVED',
+        adminReviewerNotes: 'Published via Default Official SETU Company ID',
+        schedulePreference: asStr(b.schedulePreference || '', 100),
+        measurements: asStr(b.workVolume || '', 160),
+        materialNeeds: '',
+        photos: [],
+        status: 'OPEN',
+        isDemo: false,
+        createdAt: new Date().toISOString(),
+      };
+      job.customId = job.id;
+
+      if (getDbStatus().isMongoConnected && models.JobPost) {
+        await models.JobPost.create(job);
+      } else {
+        const localData = readLocalDb();
+        if (!Array.isArray(localData.jobPosts)) localData.jobPosts = [];
+        localData.jobPosts.unshift(job);
+        writeLocalDb(localData);
+      }
+
+      const notifRoles = targetAudience === 'ALL_MATCHED' ? ['CONTRACTOR', 'VENDOR'] : [targetAudience];
+      for (const tRole of notifRoles) {
+        await emitNotification(
+          { getDbStatus, models, readLocalDb, writeLocalDb },
+          {
+            type: 'NEW_OFFICIAL_SETU_JOB',
+            title: `🏢 SETU Official: ${job.title}`,
+            message: `${job.category} • ${job.city}${job.budget ? ` • ₹${job.budget.toLocaleString('en-IN')}` : ''}`,
+            targetRole: tRole,
+            meta: { jobPostId: job.customId, category: job.category, requiredSkills: cleanSkills, isOfficialSetu: true },
+          }
+        );
+      }
+
+      await recordAdminAudit(req.user, 'OFFICIAL_SETU_JOB_POSTED', 'JOB_POST', job.customId, {
+        title: job.title,
+        category: job.category,
+        targetAudience,
+      });
+
       return res.json({ success: true, job });
     } catch (err) {
       return res.status(500).json({ error: err.message });

@@ -320,6 +320,8 @@ export interface JobPostItem {
   postKind?: 'CLIENT_WORK' | 'TURNKEY_HIRING';
   posterRole?: string;
   posterCompany?: string;
+  isOfficialSetu?: boolean;
+  targetAudience?: 'ALL_MATCHED' | 'CONTRACTOR' | 'VENDOR';
   workVolume?: string;
   durationDays?: number | null;
   workersNeeded?: number;

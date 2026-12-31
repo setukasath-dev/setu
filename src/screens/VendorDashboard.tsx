@@ -42,6 +42,7 @@ interface VendorDashboardProps {
   currentUser?: any;
   onRefreshData?: () => Promise<void> | void;
   isRefreshing?: boolean;
+  onOpenAiHelper?: (initialPrompt?: string) => void;
 }
 
 function escapeHtml(val: unknown): string {
@@ -72,6 +73,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   currentUser,
   onRefreshData,
   isRefreshing = false,
+  onOpenAiHelper,
 }) => {
   const tr = (hi: string, en: string, hg: string) => pickLang(language, hi, en, hg);
   const { colors: themeColors } = useTheme();
@@ -82,7 +84,9 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
     (m) => (m.vendorId || 'v1') === currentVendorId || (currentUser?.supplierId && (m as any).supplierId === currentUser.supplierId)
   );
 
-  const [vendorTab, setVendorTab] = useState<'INVENTORY' | 'ORDERS' | 'LEADS' | 'PROFILE' | 'SETTINGS'>('INVENTORY');
+  const [vendorTab, setVendorTab] = useState<'INVENTORY' | 'JOBS' | 'ORDERS' | 'LEADS' | 'PROFILE' | 'SETTINGS'>('INVENTORY');
+  const [supplierJobs, setSupplierJobs] = useState<any[]>([]);
+  const [loadingSupplierJobs, setLoadingSupplierJobs] = useState(false);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editPrice, setEditPrice] = useState<string>('');
   const [editMrp, setEditMrp] = useState<string>('');
@@ -196,10 +200,22 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
     }
   };
 
+  const loadSupplierJobs = async () => {
+    if (!ApiService.getAuthToken()) return;
+    setLoadingSupplierJobs(true);
+    try {
+      const r = await ApiService.getJobs({ category: 'all' });
+      if (r?.success && Array.isArray(r.data)) setSupplierJobs(r.data);
+    } finally {
+      setLoadingSupplierJobs(false);
+    }
+  };
+
   useEffect(() => {
     const t = setTimeout(() => {
       void hydrateSupplierProfile();
       void loadSupplierLeads();
+      void loadSupplierJobs();
     }, 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -570,6 +586,7 @@ ${(slice.items || []).map((it: any) => `<tr><td>${escapeHtml(it.name)}</td><td>$
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 14 }}>
         {([
           { id: 'INVENTORY', label: `📦 ${tr('कैटलॉग', 'Catalog', 'Catalog')} (${storeMaterials.length})` },
+          { id: 'JOBS', label: `🏢 ${tr('SETU जॉब्स', 'SETU Jobs', 'SETU Jobs')} (${supplierJobs.length})` },
           { id: 'ORDERS', label: `🧾 ${tr('ऑर्डर', 'Orders', 'Orders')} (${orders.length})` },
           { id: 'LEADS', label: `⚡ ${tr('ग्राहक लीड्स', 'Leads', 'Leads')} (${nearbyLeads.length})` },
           { id: 'PROFILE', label: `🏪 ${tr('प्रोफाइल & वीडियो', 'Profile & Media', 'Profile & Video')}` },
@@ -594,6 +611,94 @@ ${(slice.items || []).map((it: any) => `<tr><td>${escapeHtml(it.name)}</td><td>$
           </TouchableOpacity>
         ))}
       </ScrollView>
+
+      {vendorTab === 'JOBS' && (
+        <View style={[styles.inventorySection, { marginBottom: 14 }]}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <Text style={[styles.inventoryTitle, { color: themeColors.text }]}>
+              🏢 {tr('SETU Official व श्रेणी-मैच सप्लाई मांग', 'SETU Official & Supply Jobs', 'SETU Official Supply Jobs')}
+            </Text>
+            <TouchableOpacity onPress={loadSupplierJobs}>
+              <Text style={{ color: COLORS.primary, fontWeight: '800', fontSize: 12 }}>
+                {loadingSupplierJobs ? '...' : '↻ रिफ्रेश'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+          {loadingSupplierJobs ? (
+            <ActivityIndicator color={COLORS.primary} />
+          ) : supplierJobs.length === 0 ? (
+            <View style={{ backgroundColor: themeColors.surface, borderRadius: 12, padding: 16, borderWidth: 1, borderColor: themeColors.cardBorder }}>
+              <Text style={{ fontSize: 12, color: themeColors.textMuted, textAlign: 'center' }}>
+                {tr(
+                  'आपकी सप्लाई श्रेणी के लिए अभी कोई नई SETU मांग उपलब्ध नहीं है — नई जॉब आते ही नोटिफिकेशन मिल जाएगा।',
+                  'No supply jobs matched your category right now. You will be notified when SETU posts a matching requirement.',
+                  'Aapki category ke liye abhi koi supply job nahi hai.'
+                )}
+              </Text>
+            </View>
+          ) : (
+            supplierJobs.map((sj: any) => (
+              <View
+                key={sj.id}
+                style={[
+                  styles.itemCard,
+                  {
+                    backgroundColor: themeColors.surface,
+                    borderColor: sj.isOfficialSetu ? '#EAB308' : themeColors.cardBorder,
+                    borderWidth: sj.isOfficialSetu ? 2 : 1,
+                    marginBottom: 10,
+                    gap: 6,
+                  },
+                ]}
+              >
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                  {sj.isOfficialSetu && (
+                    <View style={{ backgroundColor: '#FEF08A', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '900', color: '#854D0E' }}>🏢 SETU OFFICIAL</Text>
+                    </View>
+                  )}
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: themeColors.textMuted }}>
+                    📂 {sj.category} • 📍 {sj.locality || sj.city}
+                  </Text>
+                </View>
+                <Text style={[styles.itemName, { color: themeColors.text }]}>{sj.title}</Text>
+                {!!sj.description && <Text style={{ fontSize: 12, color: themeColors.textMuted }}>{sj.description}</Text>}
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+                  {sj.budget ? (
+                    <View style={{ backgroundColor: '#ECFDF5', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#047857' }}>₹{Number(sj.budget).toLocaleString('en-IN')}</Text>
+                    </View>
+                  ) : null}
+                  {onOpenAiHelper && (
+                    <TouchableOpacity
+                      onPress={() =>
+                        onOpenAiHelper(`Is supply job ke liye best quotation aur rate breakdown banao:\nTitle: ${sj.title}\nCategory: ${sj.category}\nCity: ${sj.city}\nDetails: ${sj.description || ''}`)
+                      }
+                      style={{ backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#93C5FD', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#1D4ED8' }}>✨ {tr('SETU AI मदद', 'Ask SETU AI', 'SETU AI Madad')}</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    onPress={async () => {
+                      const r = await ApiService.submitJobBid(sj.id, {
+                        amount: Number(sj.budget) || 0,
+                        estimatedDays: Number(sj.durationDays) || 3,
+                        scopeSummary: `Store quote submitted by ${profShopName || vendorName || 'Supplier'}`,
+                      });
+                      if (r?.success) showAppToast('✅ कोटेशन भेजा गया', 'SETU team आपसे शीघ्र संपर्क करेगी।', 'success');
+                      else showAppAlert('त्रुटि', r?.error || 'कोटेशन सबमिट नहीं हो सका।');
+                    }}
+                    style={{ backgroundColor: '#EAB308', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '900', color: '#111827' }}>{tr('कोटेशन / आवेदन करें', 'Submit Quote', 'Quote Bhejein')}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ))
+          )}
+        </View>
+      )}
 
       {vendorTab === 'ORDERS' && (
         <View style={[styles.inventorySection, { marginBottom: 14 }]}>

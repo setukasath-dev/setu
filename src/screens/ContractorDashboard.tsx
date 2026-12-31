@@ -28,6 +28,7 @@ import { RATE_UNIT_CATALOG, computeLocalUnitConversions } from '../../shared/rat
 import { PartnerChatModal } from '../components/PartnerChatModal';
 import { JobBidsModal, OpenJobsTabType } from '../components/JobBidsModal';
 import { doesJobMatchSpecialist, doesSpecialistMatchTurnkey } from '../utils/skillMatching';
+import { doesJobMatchPartnerTags } from '../../shared/officialCompany';
 import { triggerSetuBuzz, isSoundMuted, setSoundMuted } from '../utils/soundHaptics';
 
 interface ContractorDashboardProps {
@@ -45,6 +46,7 @@ interface ContractorDashboardProps {
   isRefreshing?: boolean;
   currentUser?: any;
   language?: Language;
+  onOpenAiHelper?: (initialPrompt?: string) => void;
 }
 
 export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
@@ -58,6 +60,7 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
   isRefreshing = false,
   currentUser,
   language = 'hi',
+  onOpenAiHelper,
 }) => {
   const tr = (hi: string, en: string, hg: string) => pickLang(language, hi, en, hg);
   const { colors: themeColors } = useTheme();
@@ -614,7 +617,11 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
       ['GIVER', 'BOTH'].includes(String((contractor as any).roleMode || currentUser?.roleMode || '').toUpperCase()) ||
       String(currentUser?.role || '').toUpperCase() === 'ADMIN'
   );
-  const matchedJobs = openJobs.filter((j) => doesJobMatchSpecialist(j, contractor));
+  const matchedJobs = openJobs.filter(
+    (j) => doesJobMatchPartnerTags(j, contractor, 'CONTRACTOR') || doesJobMatchSpecialist(j, contractor)
+  );
+  const strictCategoryJobs = openJobs.filter((j) => doesJobMatchPartnerTags(j, contractor, 'CONTRACTOR'));
+  const displayOpenJobs = strictCategoryJobs;
   const matchedSpecialists = isTurnkeyPartner
     ? allContractors.filter((p) => doesSpecialistMatchTurnkey(p, contractor)).slice(0, 6)
     : [];
@@ -1553,14 +1560,14 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
             <>
               <View style={styles.sectionHeaderRow}>
                 <Text style={styles.sectionTitle}>
-                  🔔 लीड इनबॉक्स व खुले टेंडर ({directJobs.length} सीधी / {openJobs.length} ओपन)
+                  🔔 लीड इनबॉक्स व खुले टेंडर ({directJobs.length} सीधी / {displayOpenJobs.length} आपकी श्रेणी)
                 </Text>
               </View>
 
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 10 }}>
                 {([
                   { id: 'DIRECT', label: `नए लीड (${pendingLeads.length})` },
-                  { id: 'OPEN_BIDS', label: `📢 खुले जॉब बोलियाँ (${openJobs.length})` },
+                  { id: 'OPEN_BIDS', label: `📢 आपकी श्रेणी के काम (${displayOpenJobs.length})` },
                   { id: 'ACTIVE', label: `सक्रिय कार्य (${activeLeads.length})` },
                   { id: 'CLOSED', label: `पूर्ण / बंद (${closedLeads.length})` },
                 ] as const).map((tb) => (
@@ -1584,15 +1591,21 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
               {leadTab === 'OPEN_BIDS' ? (
                 loadingOpenJobs ? (
                   <ActivityIndicator color={COLORS.primary} />
-                ) : openJobs.length === 0 ? (
+                ) : displayOpenJobs.length === 0 ? (
                   <View style={styles.emptyJobsCard}>
-                    <Text style={styles.emptyJobsText}>अभी कोई नया खुला जॉब उपलब्ध नहीं है।</Text>
+                    <Text style={styles.emptyJobsText}>
+                      {tr(
+                        `आपकी श्रेणी (${contractor.category}) के लिए अभी कोई नया काम उपलब्ध नहीं है — SETU Official या ग्राहकों का नया काम आते ही सूचना मिलेगी।`,
+                        `No open jobs in your category (${contractor.category}) yet. You will be notified as soon as matching work is posted.`,
+                        `Aapki category (${contractor.category}) me abhi koi nayi job nahi hai.`
+                      )}
+                    </Text>
                   </View>
                 ) : (
-                  [...openJobs]
-                    .sort((a, b) => (doesJobMatchSpecialist(b, contractor) ? 1 : 0) - (doesJobMatchSpecialist(a, contractor) ? 1 : 0))
+                  [...displayOpenJobs]
+                    .sort((a, b) => (b.isOfficialSetu ? 1 : 0) - (a.isOfficialSetu ? 1 : 0))
                     .map((oj) => {
-                    const isSkillMatch = doesJobMatchSpecialist(oj, contractor);
+                    const isSkillMatch = true;
                     const bd = bidDrafts[oj.id] || {
                       amount: String(oj.budget || ''),
                       days: String(oj.durationDays || '5'),
@@ -1608,16 +1621,37 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
                         key={oj.id}
                         style={[
                           styles.jobItemCard,
-                          isSkillMatch && { borderColor: '#16A34A', borderWidth: 1.5 },
+                          oj.isOfficialSetu ? { borderColor: '#EAB308', borderWidth: 2 } : isSkillMatch && { borderColor: '#16A34A', borderWidth: 1.5 },
                         ]}
                       >
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 3 }}>
+                          {oj.isOfficialSetu && (
+                            <View style={{ backgroundColor: '#FEF08A', borderWidth: 1, borderColor: '#CA8A04', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
+                              <Text style={{ fontSize: 12, fontWeight: '900', color: '#854D0E' }}>
+                                🏢 SETU OFFICIAL
+                              </Text>
+                            </View>
+                          )}
                           {isSkillMatch && (
                             <View style={{ backgroundColor: '#DCFCE7', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
                               <Text style={{ fontSize: 12, fontWeight: '900', color: '#15803D' }}>
                                 🎯 {tr('आपके कौशल से मैच', 'Skill Matched', 'Skill Match')}
                               </Text>
                             </View>
+                          )}
+                          {onOpenAiHelper && (
+                            <TouchableOpacity
+                              onPress={() =>
+                                onOpenAiHelper(
+                                  `Is SETU job ko samjhao aur mera sahi quotation/bid draft banao:\nJob: ${oj.title}\nCategory: ${oj.category}\nLocation: ${oj.locality || oj.city}\nBudget: ${oj.budget || 'Open'}\nDetails: ${oj.description || ''}`
+                                )
+                              }
+                              style={{ backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#93C5FD', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 }}
+                            >
+                              <Text style={{ fontSize: 12, fontWeight: '800', color: '#1D4ED8' }}>
+                                ✨ {tr('SETU AI मदद', 'Ask SETU AI', 'SETU AI Madad')}
+                              </Text>
+                            </TouchableOpacity>
                           )}
                           <View
                             style={{

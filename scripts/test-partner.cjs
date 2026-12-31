@@ -379,6 +379,76 @@ test('7. Public /api/health hides DB hostname and REQUIRE_OTP_FOR_PARTNER_REGIST
     const unrelatedJobs = await (await fetch(`${base}/api/jobs?category=plumber`)).json();
     assert.ok(matchJobs.data.some((j) => j.id === createdJobId), 'matching category must see open job');
     assert.ok(!unrelatedJobs.data.some((j) => j.id === createdJobId), 'unrelated category must NOT see open job');
+
+    // Official SETU Company direct job posting + strict SERVER-SIDE category isolation across Plumber, Electrician & Supplier
+    const authMod = require(path.join(ROOT, 'backend', 'auth.js'));
+    const plumberTok = authMod.createToken({ userId: 'u_plum_iso', phone: '9876544001', name: 'Plumber Iso', role: 'CONTRACTOR', setuId: 'SETU-PRO-P1', contractorId: 'c_plum_iso' });
+    const elecTok = authMod.createToken({ userId: 'u_elec_iso', phone: '9876544002', name: 'Elec Iso', role: 'CONTRACTOR', setuId: 'SETU-PRO-E9', contractorId: 'c_elec_iso' });
+    const supTok = authMod.createToken({ userId: 'u_sup_iso', phone: '9876544003', name: 'Cement Sup', role: 'VENDOR', setuId: 'SETU-VEN-C1', supplierId: 'sup_iso' });
+
+    const dbIso = JSON.parse(fs.readFileSync(tmpDb, 'utf8'));
+    dbIso.contractors.push(
+      { id: 'c_plum_iso', customId: 'c_plum_iso', userId: 'u_plum_iso', name: 'Plumber Iso', category: 'plumber', services: ['plumber'], verified: true, moderationStatus: 'APPROVED' },
+      { id: 'c_elec_iso', customId: 'c_elec_iso', userId: 'u_elec_iso', name: 'Elec Iso', category: 'electrician', services: ['electrician'], verified: true, moderationStatus: 'APPROVED' },
+    );
+    dbIso.suppliers.push(
+      { id: 'sup_iso', customId: 'sup_iso', userId: 'u_sup_iso', shopName: 'Cement Depot', category: 'cement', supplyCategoryId: 'cement', services: ['cement'], verified: true, moderationStatus: 'APPROVED' },
+    );
+    fs.writeFileSync(tmpDb, JSON.stringify(dbIso));
+
+    const offPlumRes = await fetch(`${base}/api/admin/jobs/official`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({
+        title: 'SETU Site Needs 3 Plumbers',
+        category: 'plumber',
+        targetAudience: 'CONTRACTOR',
+        city: 'Bhopal',
+        workersNeeded: 3,
+        budget: 18000,
+        description: 'Bathroom pipe fitting project',
+      }),
+    });
+    assert.equal(offPlumRes.status, 200);
+    const offPlum = (await offPlumRes.json()).job;
+    assert.equal(offPlum.isOfficialSetu, true);
+    assert.equal(offPlum.customerId, 'SETU-COMPANY-OFFICIAL');
+    assert.equal(offPlum.moderationStatus, 'APPROVED');
+
+    const offSupRes = await fetch(`${base}/api/admin/jobs/official`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({
+        title: 'SETU Needs 100 Cement Bags',
+        category: 'cement',
+        targetAudience: 'VENDOR',
+        city: 'Bhopal',
+        budget: 36500,
+        description: 'OPC 53 grade cement required',
+      }),
+    });
+    assert.equal(offSupRes.status, 200);
+    const offSup = (await offSupRes.json()).job;
+
+    // Non-admin must NOT be allowed to post as Official SETU Company
+    const unauthOff = await fetch(`${base}/api/admin/jobs/official`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${plumberTok}` },
+      body: JSON.stringify({ title: 'Fake Job', category: 'plumber' }),
+    });
+    assert.equal(unauthOff.status, 403, 'non-admin cannot post Official SETU jobs');
+
+    // Strict server-side partner feed checks
+    const plumFeed = await (await fetch(`${base}/api/jobs?category=all`, { headers: { Authorization: `Bearer ${plumberTok}` } })).json();
+    const elecFeed = await (await fetch(`${base}/api/jobs?category=all`, { headers: { Authorization: `Bearer ${elecTok}` } })).json();
+    const supFeed = await (await fetch(`${base}/api/jobs?category=all`, { headers: { Authorization: `Bearer ${supTok}` } })).json();
+
+    assert.ok(plumFeed.data.some((j) => j.id === offPlum.id), 'Plumber MUST see Official plumber job');
+    assert.ok(!plumFeed.data.some((j) => j.id === offSup.id), 'Plumber must NOT see Supplier cement job');
+    assert.ok(!elecFeed.data.some((j) => j.id === offPlum.id), 'Electrician must NOT see Plumber job');
+    assert.ok(!elecFeed.data.some((j) => j.id === offSup.id), 'Electrician must NOT see Cement Supplier job');
+    assert.ok(supFeed.data.some((j) => j.id === offSup.id), 'Cement Supplier MUST see Official cement job');
+    assert.ok(!supFeed.data.some((j) => j.id === offPlum.id), 'Cement Supplier must NOT see Plumber job');
   } finally {
     await new Promise((r) => server.close(r));
     fs.rmSync(tmpDir, { recursive: true, force: true });

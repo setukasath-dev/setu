@@ -19,6 +19,12 @@ const JobPostSchema = new mongoose.Schema({
   },
   posterRole: { type: String, default: 'CUSTOMER' },
   posterCompany: { type: String, default: '' },
+  isOfficialSetu: { type: Boolean, default: false },
+  targetAudience: {
+    type: String,
+    enum: ['ALL_MATCHED', 'CONTRACTOR', 'VENDOR'],
+    default: 'CONTRACTOR',
+  },
   workVolume: { type: String, default: '' },
   durationDays: { type: Number, default: null },
   workersNeeded: { type: Number, default: 1 },
