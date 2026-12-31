@@ -26,7 +26,7 @@ import {
   buildRepairDiagnosis,
 } from '../../shared/tradeTaxonomy';
 
-const PRODUCTION_API_URL = 'https://setu-1-nine.vercel.app/api';
+const PRODUCTION_API_URL = 'https://sutu.in/api';
 
 const devPort =
   Platform.OS === 'web' && typeof window !== 'undefined' ? String(window.location?.port || '') : '';
@@ -1413,7 +1413,7 @@ export const ApiService = {
             headers: {
               'Content-Type': 'application/json',
               apikey: '0000000000',
-              'Client-Agent': 'SETU:2.0:https://setu-1-nine.vercel.app',
+              'Client-Agent': 'SETU:2.0:https://sutu.in',
             },
             body: JSON.stringify({
               prompt: `${safePrompt} ### cartoon, pixel art, bee, robot, text, watermark, blurry, cluttered`,
@@ -1429,7 +1429,7 @@ export const ApiService = {
           await new Promise((r) => setTimeout(r, 2500));
           const chk = await fetchWithTimeout(
             `https://aihorde.net/api/v2/generate/status/${subJson.id}`,
-            { headers: { 'Client-Agent': 'SETU:2.0:https://setu-1-nine.vercel.app' } },
+            { headers: { 'Client-Agent': 'SETU:2.0:https://sutu.in' } },
             6000
           );
           const chkJson = await chk.json().catch(() => null);

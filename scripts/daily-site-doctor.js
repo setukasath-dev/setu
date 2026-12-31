@@ -40,7 +40,7 @@ async function probeEndpoint(baseUrl, path) {
 }
 
 async function main() {
-  const liveUrl = (process.env.SETU_LIVE_URL || 'https://setu-1-nine.vercel.app').trim();
+  const liveUrl = (process.env.SETU_LIVE_URL || 'https://sutu.in').trim();
   const tscOk = process.env.TSC_OK !== 'false';
   const syntaxOk = process.env.SYNTAX_OK !== 'false';
   const tscErrorsSnippet = fs.existsSync('doctor-tsc-errors.txt')
@@ -69,7 +69,7 @@ async function main() {
 
   const githubCfg = {
     token: (process.env.GITHUB_TOKEN || '').trim(),
-    repo: (process.env.GITHUB_REPOSITORY || 'Ankit1745/SETU').trim(),
+    repo: (process.env.GITHUB_REPOSITORY || 'setukasath-dev/setu').trim(),
     baseBranch: (process.env.GITHUB_BASE_BRANCH || 'main').trim(),
     configured: Boolean(process.env.GITHUB_TOKEN && (process.env.GITHUB_REPOSITORY || '').includes('/')),
   };

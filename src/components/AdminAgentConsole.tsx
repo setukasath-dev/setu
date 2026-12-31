@@ -147,7 +147,7 @@ export const AdminAgentConsole: React.FC<AdminAgentConsoleProps> = ({
   const [backupPreview, setBackupPreview] = useState<string>('');
 
   // Settings Inputs
-  const [githubRepoInput, setGithubRepoInput] = useState('Ankit1745/SETU');
+  const [githubRepoInput, setGithubRepoInput] = useState('setukasath-dev/setu');
   const [baseBranchInput, setBaseBranchInput] = useState('main');
   const [githubTokenInput, setGithubTokenInput] = useState('');
   const [geminiKeyInput, setGeminiKeyInput] = useState('');
@@ -1197,7 +1197,7 @@ export const AdminAgentConsole: React.FC<AdminAgentConsoleProps> = ({
             </Text>
             <Text style={styles.labelLight}>GitHub Repo (owner/repo) व Branch:</Text>
             <View style={{ flexDirection: 'row', gap: 6 }}>
-              <TextInput style={[styles.inputDark, { flex: 1.5 }]} value={githubRepoInput} onChangeText={setGithubRepoInput} placeholder="Ankit1745/SETU" placeholderTextColor="#64748B" />
+              <TextInput style={[styles.inputDark, { flex: 1.5 }]} value={githubRepoInput} onChangeText={setGithubRepoInput} placeholder="setukasath-dev/setu" placeholderTextColor="#64748B" />
               <TextInput style={[styles.inputDark, { flex: 0.7 }]} value={baseBranchInput} onChangeText={setBaseBranchInput} placeholder="main" placeholderTextColor="#64748B" />
             </View>
             <TextInput style={styles.inputDark} secureTextEntry value={githubTokenInput} onChangeText={setGithubTokenInput} placeholder={`GitHub Token (${agentCfg?.github?.configured ? agentCfg.github.tokenHint : 'ghp_...'})`} placeholderTextColor="#64748B" />

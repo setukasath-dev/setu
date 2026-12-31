@@ -256,7 +256,7 @@ app.use(
       const isTrustedDefault =
         /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(origin) ||
         /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin) ||
-        /^https:\/\/(?:[a-z0-9-]+\.)?setu-karigar\.in$/i.test(origin);
+        /^https:\/\/(?:[a-z0-9-]+\.)?sutu\.in$/i.test(origin);
       return callback(null, isTrustedDefault);
     },
   })
@@ -4860,7 +4860,7 @@ async function runAiHordeImageJob({ prompt, sourceImageBase64 = '', seed = 42, t
     headers: {
       'Content-Type': 'application/json',
       apikey: cleanSecret(process.env.AI_HORDE_API_KEY) || '0000000000',
-      'Client-Agent': 'SETU:2.0:https://setu-1-nine.vercel.app',
+      'Client-Agent': 'SETU:2.0:https://sutu.in',
     },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(10000),
@@ -4874,7 +4874,7 @@ async function runAiHordeImageJob({ prompt, sourceImageBase64 = '', seed = 42, t
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 2600));
     const chkResp = await fetch(`https://aihorde.net/api/v2/generate/status/${subJson.id}`, {
-      headers: { 'Client-Agent': 'SETU:2.0:https://setu-1-nine.vercel.app' },
+      headers: { 'Client-Agent': 'SETU:2.0:https://sutu.in' },
       signal: AbortSignal.timeout(6000),
     });
     const chkJson = await chkResp.json().catch(() => null);

@@ -47,9 +47,9 @@ const POLICY_DOCS: Record<
       hinglish: 'Customer & Partner Support',
     },
     body: {
-      hi: 'हेल्पडेस्क समय: सोमवार से रविवार, सुबह 9:00 से रात 8:00 (IST)\nईमेल: support@setu-karigar.in\nशिकायत/विवाद सहायता: बुकिंग कार्ड या प्रोफाइल से टिकट दर्ज करें। कृपया भुगतान/OTP से जुड़ी रसीद संभाल कर रखें।',
-      en: 'Helpdesk Hours: Mon–Sun, 9:00 AM – 8:00 PM IST\nEmail: support@setu-karigar.in\nFor booking disputes or reschedules, reference your SETU Booking ID.',
-      hinglish: 'Helpdesk Timings: Mon–Sun, 9 AM – 8 PM IST\nEmail: support@setu-karigar.in\nKisi bhi booking ya dispute ke liye apna SETU Booking ID saath rakhein.',
+      hi: 'हेल्पडेस्क समय: सोमवार से रविवार, सुबह 9:00 से रात 8:00 (IST)\nईमेल: setukasath@gmail.com\nशिकायत/विवाद सहायता: बुकिंग कार्ड या प्रोफाइल से टिकट दर्ज करें। कृपया भुगतान/OTP से जुड़ी रसीद संभाल कर रखें।',
+      en: 'Helpdesk Hours: Mon–Sun, 9:00 AM – 8:00 PM IST\nEmail: setukasath@gmail.com\nFor booking disputes or reschedules, reference your SETU Booking ID.',
+      hinglish: 'Helpdesk Timings: Mon–Sun, 9 AM – 8 PM IST\nEmail: setukasath@gmail.com\nKisi bhi booking ya dispute ke liye apna SETU Booking ID saath rakhein.',
     },
   },
   terms: {
@@ -95,9 +95,9 @@ const POLICY_DOCS: Record<
       hinglish: 'Grievance Redressal Desk',
     },
     body: {
-      hi: 'नामित अधिकारी: शिकायत निवारण प्रकोष्ठ, SETU ऑपरेशंस (भोपाल, म.प्र.)\nसंपर्क ईमेल: grievance@setu-karigar.in\nप्राथमिकता समय: 24 घंटे में पावती एवं 5 कार्य दिवसों में समाधान प्रयास।',
-      en: 'Designated Officer: SETU Grievance Redressal Desk, Bhopal (MP)\nEmail: grievance@setu-karigar.in\nResponse SLA: Acknowledgement within 24 hours; resolution within 5 business days.',
-      hinglish: 'Officer: SETU Grievance Desk, Bhopal (MP)\nEmail: grievance@setu-karigar.in\n24 ghante me response aur 5 business days me resolution target.',
+      hi: 'नामित अधिकारी: शिकायत निवारण प्रकोष्ठ, SETU ऑपरेशंस (भोपाल, म.प्र.)\nसंपर्क ईमेल: setukasath@gmail.com\nप्राथमिकता समय: 24 घंटे में पावती एवं 5 कार्य दिवसों में समाधान प्रयास।',
+      en: 'Designated Officer: SETU Grievance Redressal Desk, Bhopal (MP)\nEmail: setukasath@gmail.com\nResponse SLA: Acknowledgement within 24 hours; resolution within 5 business days.',
+      hinglish: 'Officer: SETU Grievance Desk, Bhopal (MP)\nEmail: setukasath@gmail.com\n24 ghante me response aur 5 business days me resolution target.',
     },
   },
 };
@@ -145,7 +145,7 @@ export const AppFooter: React.FC<AppFooterProps> = ({
           </TouchableOpacity>
         </View>
         <Text style={styles.mobileCopyText}>
-          © {new Date().getFullYear()} SETU India • support@setu-karigar.in
+          © {new Date().getFullYear()} SETU India • setukasath@gmail.com
         </Text>
         <PortalDialogBackdrop
           visible={Boolean(activeDoc)}
@@ -231,7 +231,7 @@ export const AppFooter: React.FC<AppFooterProps> = ({
 
       <View style={styles.bottomCopy}>
         <Text style={styles.copyText}>
-          © {new Date().getFullYear()} SETU India • support@setu-karigar.in • grievance@setu-karigar.in
+          © {new Date().getFullYear()} SETU India • setukasath@gmail.com • setukasath@gmail.com
         </Text>
       </View>
 

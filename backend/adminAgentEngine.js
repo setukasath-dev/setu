@@ -114,7 +114,7 @@ async function loadAgentConfig({ getDbStatus, models, readLocalDb, cleanSecret }
   const githubRepo =
     String(stored.githubRepo || '').trim() ||
     cleanSecret(process.env.GITHUB_REPO || '') ||
-    'Ankit1745/SETU';
+    'setukasath-dev/setu';
   const baseBranch =
     String(stored.baseBranch || '').trim() ||
     cleanSecret(process.env.GITHUB_BASE_BRANCH || '') ||
@@ -178,7 +178,7 @@ async function saveAgentConfig(
     githubRepo:
       typeof updates.githubRepo === 'string' && updates.githubRepo.trim()
         ? updates.githubRepo.trim()
-        : existing.githubRepo || 'Ankit1745/SETU',
+        : existing.githubRepo || 'setukasath-dev/setu',
     baseBranch:
       typeof updates.baseBranch === 'string' && updates.baseBranch.trim()
         ? updates.baseBranch.trim()
@@ -714,7 +714,7 @@ async function createGitHubPullRequest({ githubCfg, title, description, edits = 
   if (!githubCfg?.configured) {
     return {
       ok: false,
-      error: 'GitHub Token और Repo (जैसे Ankit1745/SETU) कॉन्फ़िगर करें तभी ऑटो-PR बन पाएगा।',
+      error: 'GitHub Token और Repo (जैसे setukasath-dev/setu) कॉन्फ़िगर करें तभी ऑटो-PR बन पाएगा।',
     };
   }
   const cleanEdits = (edits || []).filter(

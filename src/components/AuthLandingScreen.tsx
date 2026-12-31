@@ -799,7 +799,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
               </Text>
               <Text style={[styles.brandSub, { color: colors.textMuted }]}>
                 {isPartnerPortal
-                  ? pickLang(language, 'कारीगर • टर्नकी एजेंसी • सप्लायर ऐप', 'Karigar • Turnkey Agency • Store App', 'Karigar • Agency • Store Partner App')
+                  ? pickLang(language, 'कारीगर • एजेंसी • स्टोर', 'Karigar • Agency • Store', 'Karigar • Agency • Store')
                   : pickLang(language, 'निर्माण & सेवा नेटवर्क', 'Build & Home Network', 'Build & Service Network')}
               </Text>
             </View>
@@ -869,30 +869,20 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
               ]}
             >
               {isPartnerPortal
-                ? pickLang(
-                    language,
-                    'सीधे ग्राहक लीड्स, क्विक 15m अलर्ट और पक्का पेमेंट',
-                    'Direct Local Leads, 15m Urgent Rings & Escrow Payouts',
-                    'Seedhe Leads, Quick 15m Alerts & Safe Payouts'
-                  )
+                ? pickLang(language, 'सीधे काम • पक्का पेमेंट', 'Direct Jobs • Safe Payouts', 'Seedhe Kaam • Pakka Payment')
                 : t.welcomeSub}
             </Text>
-            <Text
-              style={[
-                styles.welcomeDesc,
-                { color: colors.textSecondary },
-                isSplitDesktop && { fontSize: 14, textAlign: 'left', lineHeight: 22, maxWidth: 440 },
-              ]}
-            >
-              {isPartnerPortal
-                ? pickLang(
-                    language,
-                    'कारीगर, टर्नकी कॉन्ट्रैक्टर और मटेरियल सप्लायर के लिए समर्पित बिज़नेस ऐप। शुरुआती 30 दिन ₹0 प्लेटफॉर्म शुल्क।',
-                    'Dedicated business app for verified artisans, turnkey contractors, and material suppliers. First 30 days ₹0 platform fee.',
-                    'Karigar, Turnkey Contractors aur Suppliers ka alag business app. Pehle 30 din ₹0 platform fee.'
-                  )
-                : t.welcomeDesc}
-            </Text>
+            {!isPartnerPortal && (
+              <Text
+                style={[
+                  styles.welcomeDesc,
+                  { color: colors.textSecondary },
+                  isSplitDesktop && { fontSize: 14, textAlign: 'left', lineHeight: 22, maxWidth: 440 },
+                ]}
+              >
+                {t.welcomeDesc}
+              </Text>
+            )}
 
             <View
               style={[
@@ -936,7 +926,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
               }}
             >
               <Text style={{ fontSize: 12, fontWeight: '800', color: colors.text }}>
-                🌐 {pickLang(language, 'आप किस भाषा में आसानी से चलाना चाहेंगे?', 'Which language do you prefer?', 'Aap kis bhasha me chalana chahenge?')}
+                🌐 {pickLang(language, 'भाषा चुनें', 'Language', 'Bhasha')}
               </Text>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 {[
@@ -1043,12 +1033,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                               <Text style={styles.googleBadgeText}>G</Text>
                             </View>
                             <Text style={styles.googleBtnText}>
-                              {pickLang(
-                                language,
-                                'Google से तुरंत लॉगिन करें (100% फ्री)',
-                                'Continue with Google (Instant & Free)',
-                                'Google se turant login karein (100% Free)'
-                              )}
+                              {pickLang(language, 'Google से लॉगिन करें', 'Continue with Google', 'Google se Login')}
                             </Text>
                           </>
                         )}

@@ -56,7 +56,7 @@ export function mapFirebaseErrorMessage(err: any, language: Language = 'hi'): st
       : 'ब्राउज़र ने लॉगिन पॉपअप ब्लॉक किया है। कृपया पॉपअप की अनुमति दें या पुनः प्रयास करें।';
   }
   if (code === 'auth/unauthorized-domain') {
-    const host = typeof window !== 'undefined' ? window.location.hostname : 'setu-1-nine.vercel.app';
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'sutu.in';
     return isEn
       ? `Domain "${host}" is not authorized in Firebase Console → Authentication → Settings → Authorized domains.`
       : `डोमेन "${host}" अभी Firebase Console → Authentication → Authorized domains में नहीं जुड़ा है। कृपया इसे वहां Add करें।`;

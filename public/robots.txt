@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://setu-1-nine.vercel.app/sitemap.xml
+Sitemap: https://sutu.in/sitemap.xml

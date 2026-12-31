@@ -163,7 +163,7 @@ export function buildQuoteHtmlDocument(data: PrintableQuotePayload): string {
     </div>
     <div class="ftr">
       <span>यह अनुमानित कोटेशन है — यह पक्की बुकिंग (Confirmed Booking) नहीं है।</span>
-      <span>support@setu-karigar.in</span>
+      <span>setukasath@gmail.com</span>
     </div>
   </div>
 </body>
