@@ -196,6 +196,68 @@ export const ASSESSOR_PALETTE = {
   infoBg: '#EFF6FF',
 };
 
+export const SUGGESTED_ASSESSOR_SKILLS = [
+  'Skill Assessment',
+  'Quality Audit',
+  'TPI Inspection',
+  'Field Survey',
+  'Mystery Audit',
+  'KYC Verification',
+  'Stock Audit',
+  'Data Collection',
+  'Report Writing',
+  'GPS Verification',
+];
+
+export const DOC_TYPE_OPTIONS: { id: AssessorDocumentItem['docType']; en: string; hi: string }[] = [
+  { id: 'RESUME', en: 'Resume', hi: 'रिज्यूमे' },
+  { id: 'AADHAAR', en: 'Aadhaar', hi: 'आधार' },
+  { id: 'PAN', en: 'PAN', hi: 'पैन' },
+  { id: 'DEGREE', en: 'Degree', hi: 'डिग्री' },
+  { id: 'MARKSHEET', en: 'Marksheet', hi: 'मार्कशीट' },
+  { id: 'CERTIFICATION', en: 'Certificate', hi: 'प्रमाणपत्र' },
+  { id: 'PORTFOLIO', en: 'Portfolio', hi: 'पोर्टफोलियो' },
+];
+
+export function docTypeDisplay(docType: string, isHi: boolean): string {
+  const m = DOC_TYPE_OPTIONS.find((x) => x.id === String(docType || '').toUpperCase());
+  return m ? (isHi ? m.hi : m.en) : isHi ? 'दस्तावेज़' : 'Document';
+}
+
+export function cleanMaskedId(raw = ''): string {
+  return String(raw || '').replace(/^आधार:\s*/i, '').replace(/^PAN:\s*/i, '').trim();
+}
+
+export function cleanAssessorSkills(raw: string[] = []): string[] {
+  const map: Record<string, string> = {
+    assessor_skill_nsdc: 'Skill Assessment',
+    audit_qci_inspection: 'Quality Audit',
+    audit_infra_tpi: 'Civil / TPI Audit',
+    research_market_surveyor: 'Field Survey',
+    audit_mystery_retail: 'Mystery Audit',
+    audit_kyc_bgv: 'KYC Verification',
+    audit_agri_crop_check: 'Agri / Stock Audit',
+    audit_other: 'General Audit',
+  };
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    let s = String(item || '').trim();
+    if (!s || s === 'SETU पंजीकृत' || s === 'SETU पंजीकृत पार्टनर') continue;
+    if (map[s.toLowerCase()]) s = map[s.toLowerCase()];
+    else {
+      s = s.replace(/\s*\([^)]{10,}\)\s*$/g, '').trim();
+      if (/^[a-z0-9_]+$/i.test(s) && s.includes('_')) continue;
+      if (s.length > 36) s = `${s.slice(0, 33).trim()}...`;
+    }
+    const k = s.toLowerCase();
+    if (!s || seen.has(k)) continue;
+    seen.add(k);
+    out.push(s);
+  }
+  return out;
+}
+
 export const ASSESSOR_SECTORS = [
   'Skill Development',
   'Education & Accreditation',

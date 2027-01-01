@@ -36,8 +36,61 @@ function datesOverlap(aStart, aEnd, bStart, bEnd) {
   return s1 <= e2 && s2 <= e1;
 }
 
+const SKILL_ID_LABELS = {
+  assessor_skill_nsdc: 'Skill Assessment',
+  audit_qci_inspection: 'Quality Audit',
+  audit_infra_tpi: 'Civil / TPI Audit',
+  research_market_surveyor: 'Field Survey',
+  audit_mystery_retail: 'Mystery Audit',
+  audit_kyc_bgv: 'KYC Verification',
+  audit_agri_crop_check: 'Agri / Stock Audit',
+  audit_other: 'General Audit',
+  audit_assessment: 'Assessment & Audit',
+};
+
+const DOC_TYPE_TITLES = {
+  AADHAAR: 'Aadhaar Card',
+  PAN: 'PAN Card',
+  DEGREE: 'Degree',
+  MARKSHEET: 'Marksheet',
+  RESUME: 'Resume',
+  CERTIFICATION: 'Certificate',
+  PORTFOLIO: 'Portfolio',
+  OTHER: 'Document',
+};
+
+function cleanSkillChips(rawList = []) {
+  const seen = new Set();
+  const out = [];
+  for (const item of Array.isArray(rawList) ? rawList : []) {
+    let s = String(item || '').trim();
+    if (!s || s === 'SETU पंजीकृत' || s === 'SETU पंजीकृत पार्टनर') continue;
+    const mapped = SKILL_ID_LABELS[s.toLowerCase()];
+    if (mapped) s = mapped;
+    else if (/मान्यता एवं गुणवत्ता|थर्ड-पार्टी क्वालिटी/.test(s)) s = 'Quality Audit';
+    else if (/कौशल मूल्यांकन|एनएसडीसी|nsdc|skill assessment/i.test(s)) s = 'Skill Assessment';
+    else if (/सिविल,\s*सड़क|tpi|थर्ड-पार्टी इंजीनियरिंग/i.test(s)) s = 'Civil / TPI Audit';
+    else if (/मार्केट रिसर्च|फील्ड सर्वेयर|capi/i.test(s)) s = 'Field Survey';
+    else if (/मिस्ट्री शॉपिंग|ब्रांड ऑडिट|रिटेल वेरिफायर/i.test(s)) s = 'Mystery Audit';
+    else if (/फील्ड kyc|एड्रेस.*वेरिफिकेशन/i.test(s)) s = 'KYC Verification';
+    else if (/फसल कटाई|गोदाम स्टॉक|एग्री ऑडिटर/i.test(s)) s = 'Agri / Stock Audit';
+    else {
+      // Strip verbose trailing parentheticals from legacy saved names
+      s = s.replace(/\s*\([^)]{10,}\)\s*$/g, '').trim();
+      if (/^[a-z0-9_]+$/i.test(s) && s.includes('_')) continue;
+      if (s.length > 42) s = `${s.slice(0, 39).trim()}...`;
+    }
+    const key = s.toLowerCase();
+    if (!s || seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
 function maskAadhaarDisplay(raw = '') {
-  const s = String(raw || '');
+  const s = String(raw || '').replace(/^आधार:\s*/i, '').trim();
   if (!s) return '';
   if (s.includes('XXXX')) return s;
   const d = s.replace(/\D/g, '');
@@ -75,7 +128,13 @@ function sanitizeAssessorOwnerProfile(c) {
     subCategory: o.subCategory || '',
     specialtyHindi: o.specialtyHindi || '',
     avatar: o.avatar || '',
-    bio: o.bio || '',
+    bio: (() => {
+      const b = String(o.bio || '').trim();
+      if (/SETU पंजीकृत विशेषज्ञ \/ कारीगर|स्वयं के उपकरण उपलब्ध/.test(b)) {
+        return [o.qualification, o.experienceYears > 0 ? `${o.experienceYears} yrs experience` : ''].filter(Boolean).join(' • ') || '';
+      }
+      return b;
+    })(),
     city: o.city || '',
     locality: o.locality || '',
     state: o.state || '',
@@ -92,7 +151,7 @@ function sanitizeAssessorOwnerProfile(c) {
     qualifications: Array.isArray(o.qualifications) ? o.qualifications : [],
     certifications: Array.isArray(o.certifications) ? o.certifications : [],
     sectors: Array.isArray(o.sectors) ? o.sectors : [],
-    skills: Array.isArray(o.skills) ? o.skills : [],
+    skills: cleanSkillChips(o.skills),
     projects: o.projects || '',
     workExperience: Array.isArray(o.workExperience) ? o.workExperience : [],
     portfolioPhotos: Array.isArray(o.portfolioPhotos) ? o.portfolioPhotos : [],
@@ -255,7 +314,7 @@ function registerAssessorRoutes(app, deps) {
         c.sectors = Array.from(new Set(b.sectors.slice(0, 15).map((s) => asStr(String(s || ''), 60).trim()).filter(Boolean)));
       }
       if (Array.isArray(b.skills)) {
-        c.skills = Array.from(new Set(b.skills.slice(0, 25).map((s) => asStr(String(s || ''), 60).trim()).filter(Boolean)));
+        c.skills = cleanSkillChips(b.skills.slice(0, 30).map((s) => asStr(String(s || ''), 120).trim()));
       }
       if (Array.isArray(b.qualifications)) {
         c.qualifications = b.qualifications
@@ -295,28 +354,42 @@ function registerAssessorRoutes(app, deps) {
             summary: asStr(w.summary || '', 400).trim(),
           }));
       }
-      // Documents: Assessors can add/replace docs, NEVER self-verify status!
+      // Documents: Assessors can add/replace docs, NEVER self-verify status, and duplicate file+type updates cleanly!
       if (b.newDocument && typeof b.newDocument === 'object') {
         const nd = b.newDocument;
         const docType = String(nd.docType || 'OTHER').toUpperCase();
         const fileRef = asStr(nd.fileRef || '', 260).trim();
+        const fileName = asStr(nd.fileName || '', 140).trim();
         if (!ALLOWED_DOC_TYPES.includes(docType) || !fileRef) {
           return res.status(400).json({ error: 'Valid document type and uploaded file reference are required.' });
         }
+        const cleanTitle = asStr(nd.title || '', 120).trim() || DOC_TYPE_TITLES[docType] || 'Document';
+        if (!Array.isArray(c.assessorDocuments)) c.assessorDocuments = [];
+        const dupIdx = fileName
+          ? c.assessorDocuments.findIndex(
+              (d) =>
+                d.docType === docType &&
+                String(d.fileName || '').toLowerCase() === fileName.toLowerCase() &&
+                d.status !== 'VERIFIED'
+            )
+          : -1;
         const entry = {
-          id: `doc_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+          id: dupIdx >= 0 ? c.assessorDocuments[dupIdx].id : `doc_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
           docType,
-          title: asStr(nd.title || docType, 120).trim(),
+          title: cleanTitle,
           fileRef,
-          fileName: asStr(nd.fileName || '', 140).trim(),
+          fileName,
           status: 'PENDING',
           expiryDate: isValidIsoDate(nd.expiryDate) ? nd.expiryDate.trim() : '',
           reviewerNote: '',
           uploadedAt: new Date().toISOString(),
         };
-        if (!Array.isArray(c.assessorDocuments)) c.assessorDocuments = [];
-        c.assessorDocuments.unshift(entry);
-        c.assessorDocuments = c.assessorDocuments.slice(0, 30);
+        if (dupIdx >= 0) {
+          c.assessorDocuments[dupIdx] = entry;
+        } else {
+          c.assessorDocuments.unshift(entry);
+          c.assessorDocuments = c.assessorDocuments.slice(0, 30);
+        }
         if (docType === 'RESUME') c.resumeUrl = fileRef;
         if (docType === 'PAN') c.panDocUrl = fileRef;
         if (docType === 'AADHAAR') c.aadhaarDocRef = fileRef;
@@ -329,6 +402,40 @@ function registerAssessorRoutes(app, deps) {
         writeLocalDb(localData);
       }
 
+      return res.json({ success: true, profile: sanitizeAssessorOwnerProfile(c) });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  // 1b. Delete own unverified Assessor document (audit trail protects VERIFIED docs)
+  app.delete('/api/assessor/profile/documents/:docId', requireAuth, async (req, res) => {
+    try {
+      const isMongo = getDbStatus().isMongoConnected;
+      const localData = isMongo ? null : readLocalDb();
+      const c = isMongo
+        ? await findOwnContractor(req.user)
+        : (localData.contractors || []).find(
+            (item) =>
+              (req.user.contractorId && (item.customId === req.user.contractorId || item.id === req.user.contractorId)) ||
+              (req.user.userId && String(item.userId || '') === String(req.user.userId))
+          );
+      if (!c) return res.status(404).json({ error: 'Assessor profile not found.' });
+      const idx = (c.assessorDocuments || []).findIndex((d) => d.id === req.params.docId);
+      if (idx < 0) return res.status(404).json({ error: 'Document not found.' });
+      if (c.assessorDocuments[idx].status === 'VERIFIED') {
+        return res.status(400).json({ error: 'Verified documents cannot be deleted.' });
+      }
+      const removed = c.assessorDocuments[idx];
+      c.assessorDocuments.splice(idx, 1);
+      if (removed?.fileRef) {
+        if (c.resumeUrl === removed.fileRef) c.resumeUrl = '';
+        if (c.panDocUrl === removed.fileRef) c.panDocUrl = '';
+        if (c.aadhaarDocRef === removed.fileRef) c.aadhaarDocRef = '';
+        if (c.degreeMarksheetUrl === removed.fileRef) c.degreeMarksheetUrl = '';
+      }
+      if (isMongo) await c.save();
+      else writeLocalDb(localData);
       return res.json({ success: true, profile: sanitizeAssessorOwnerProfile(c) });
     } catch (err) {
       return res.status(500).json({ error: err.message });
@@ -832,4 +939,4 @@ function registerAssessorRoutes(app, deps) {
   });
 }
 
-module.exports = { registerAssessorRoutes, datesOverlap, computeNetPayable };
+module.exports = { registerAssessorRoutes, datesOverlap, computeNetPayable, cleanSkillChips };

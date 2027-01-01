@@ -331,7 +331,8 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
     initialMatchedDraft?.preferredWorkScope || 'CITY'
   );
   const [stateName, setStateName] = useState(initialMatchedDraft?.stateName || '');
-  const [isUploading, setIsUploading] = useState(false);
+  const [uploadingSlot, setUploadingSlot] = useState<string>('');
+  const isUploading = Boolean(uploadingSlot);
 
   // Assessor-only clean flow: no Rate Card anywhere in onboarding
   const isAssessorFlow =
@@ -739,11 +740,10 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
   };
 
   const handlePickImage = async (type: 'avatar' | 'aadhaar' | 'work' | 'license', fromCamera = false) => {
-    setIsUploading(true);
+    setUploadingSlot(type);
     try {
       const picked = fromCamera ? await capturePhotoFromCamera() : await pickImageFromGallery();
       if (!picked || !picked.base64) {
-        setIsUploading(false);
         return;
       }
 
@@ -756,7 +756,6 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
         isKyc
       );
 
-      setIsUploading(false);
       if (uploadRes && uploadRes.success) {
         const fileRef = isKyc ? (uploadRes.privateRef || uploadRes.filename) : (uploadRes.fullUrl || uploadRes.url);
         if (type === 'license') {
@@ -770,31 +769,34 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
           showAppAlert('✅ प्रोफाइल फोटो अपलोड सफल', 'आपकी असली प्रोफाइल फोटो जुड़ चुकी है।');
         } else {
           setWorkPhotoUrl(fileRef);
-          setExtraPortfolioPhotos((prev) => [
-            ...prev,
-            {
-              id: `port_${Date.now()}`,
-              title: workPhotoTitle.trim() || `कार्य फोटो ${prev.length + 1}`,
-              imageUrl: fileRef,
-            },
-          ]);
+          setExtraPortfolioPhotos((prev) => {
+            if (prev.some((x) => x.imageUrl === fileRef)) return prev;
+            return [
+              ...prev,
+              {
+                id: `port_${Date.now()}`,
+                title: workPhotoTitle.trim() || `कार्य फोटो ${prev.length + 1}`,
+                imageUrl: fileRef,
+              },
+            ];
+          });
           showAppAlert('✅ फोटो अपलोड सफल', 'आपकी कार्य फोटो सफलतापूर्वक जुड़ गई है!');
         }
       } else {
         showAppAlert('अपलोड विफल', uploadRes?.error || 'फाइल अपलोड नहीं हो सकी।');
       }
     } catch (err: any) {
-      setIsUploading(false);
       showAppAlert('त्रुटि', 'फाइल अपलोड में समस्या: ' + err.message);
+    } finally {
+      setUploadingSlot('');
     }
   };
 
   const handlePickAssessorDoc = async (docType: 'resume' | 'pan' | 'aadhaar' | 'degree') => {
-    setIsUploading(true);
+    setUploadingSlot(docType);
     try {
       const picked = await pickDocumentFile();
       if (!picked || !picked.base64) {
-        setIsUploading(false);
         return;
       }
       const uploadRes = await ApiService.uploadFile(
@@ -803,7 +805,6 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
         'kyc',
         true
       );
-      setIsUploading(false);
       if (uploadRes && uploadRes.success) {
         const fileRef = uploadRes.privateRef || uploadRes.filename;
         if (docType === 'resume') {
@@ -823,8 +824,9 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
         showAppAlert('अपलोड विफल', uploadRes?.error || 'फाइल अपलोड नहीं हो सकी।');
       }
     } catch (err: any) {
-      setIsUploading(false);
       showAppAlert('त्रुटि', 'फाइल अपलोड में समस्या: ' + (err?.message || 'Error'));
+    } finally {
+      setUploadingSlot('');
     }
   };
 
@@ -2478,7 +2480,14 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                           {resumeUrl ? pickLang(language, '✓ रिज्यूमे बदलें', '✓ Change Resume', '✓ Change CV') : pickLang(language, 'रिज्यूमे अपलोड', 'Upload Resume', 'Upload CV')}
                         </Text>
                       </TouchableOpacity>
-                      {Boolean(resumeUrl) && (
+                      {uploadingSlot === 'resume' ? (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <ActivityIndicator size="small" color={themeColors.trustBlue} />
+                          <Text style={{ fontSize: 12, color: themeColors.textMuted }}>
+                            {pickLang(language, 'रिज्यूमे अपलोड हो रहा है...', 'Uploading resume...', 'Uploading resume...')}
+                          </Text>
+                        </View>
+                      ) : Boolean(resumeUrl) && (
                         <Text style={{ fontSize: 12, fontWeight: '700', color: themeColors.verified }} numberOfLines={1}>
                           ✓ {resumeFileName || 'Resume'}
                         </Text>
@@ -3026,7 +3035,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                     )}
                   </View>
 
-                  {isUploading && (
+                  {(uploadingSlot === 'avatar' || uploadingSlot === 'work') && (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
                       <ActivityIndicator size="small" color={themeColors.trustBlue} />
                       <Text style={{ fontSize: 12, color: themeColors.textMuted }}>
@@ -3116,7 +3125,9 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                                 : pickLang(language, 'आधार अपलोड (PDF/फोटो)', 'Upload Aadhaar (PDF/Photo)', 'Upload Aadhaar')}
                             </Text>
                           </TouchableOpacity>
-                          {aadhaarPhotoUrl ? (
+                          {uploadingSlot === 'aadhaar' ? (
+                            <ActivityIndicator size="small" color={themeColors.trustBlue} />
+                          ) : aadhaarPhotoUrl ? (
                             <Text style={{ fontSize: 12, fontWeight: '700', color: themeColors.verified }}>
                               ✓ {pickLang(language, 'अपलोड हुआ', 'Uploaded', 'Uploaded')}
                             </Text>
@@ -3157,7 +3168,9 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                                   : pickLang(language, 'PAN अपलोड (PDF/फोटो)', 'Upload PAN (PDF/Photo)', 'Upload PAN')}
                               </Text>
                             </TouchableOpacity>
-                            {panDocUrl ? (
+                            {uploadingSlot === 'pan' ? (
+                              <ActivityIndicator size="small" color={themeColors.trustBlue} />
+                            ) : panDocUrl ? (
                               <Text style={{ fontSize: 12, fontWeight: '700', color: themeColors.verified }} numberOfLines={1}>
                                 ✓ {panDocFileName || 'PAN'}
                               </Text>
@@ -3185,7 +3198,9 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                                 : pickLang(language, 'डिग्री / मार्कशीट अपलोड', 'Upload Degree / Marksheet', 'Upload Degree / Marksheet')}
                             </Text>
                           </TouchableOpacity>
-                          {degreeMarksheetUrl ? (
+                          {uploadingSlot === 'degree' ? (
+                            <ActivityIndicator size="small" color={themeColors.trustBlue} />
+                          ) : degreeMarksheetUrl ? (
                             <Text style={{ fontSize: 12, fontWeight: '700', color: themeColors.verified }} numberOfLines={1}>
                               ✓ {degreeDocFileName || 'Marksheet'}
                             </Text>

@@ -303,7 +303,7 @@ export const ApiService = {
   registerEmail: async (payload: {
     email: string;
     password: string;
-    phone: string;
+    phone?: string;
     fullName?: string;
     role?: 'CUSTOMER' | 'CONTRACTOR' | 'VENDOR';
     partnerTier?: string;
@@ -2284,6 +2284,13 @@ export const ApiService = {
       method: 'PUT',
       headers: ApiService.getHeaders(),
       body: JSON.stringify(payload),
+    }, 15000);
+  },
+
+  deleteAssessorDocument: async (docId: string) => {
+    return ApiService.requestJson(`/assessor/profile/documents/${encodeURIComponent(docId)}`, {
+      method: 'DELETE',
+      headers: ApiService.getHeaders(),
     }, 15000);
   },
 

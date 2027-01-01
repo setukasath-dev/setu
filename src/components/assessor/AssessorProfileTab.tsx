@@ -19,7 +19,12 @@ import {
   AssessorOwnerProfile,
   AssessorQualification,
   AssessorWorkExperience,
+  DOC_TYPE_OPTIONS,
+  SUGGESTED_ASSESSOR_SKILLS,
+  cleanAssessorSkills,
+  cleanMaskedId,
   computeProfileCompletion,
+  docTypeDisplay,
   statusMeta,
   workModeLabel,
 } from './assessorTypes';
@@ -47,7 +52,7 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
   const [expYears, setExpYears] = useState(String(profile.experienceYears || 0));
   const [sectors, setSectors] = useState<string[]>(profile.sectors || []);
   const [skillInput, setSkillInput] = useState('');
-  const [skills, setSkills] = useState<string[]>(profile.skills || []);
+  const [skills, setSkills] = useState<string[]>(() => cleanAssessorSkills(profile.skills || []));
   const [workModes, setWorkModes] = useState<string[]>(profile.workModes || ['DISTRICT']);
   const [preferredWorkScope, setPreferredWorkScope] = useState<string>(profile.preferredWorkScope || 'DISTRICT');
 
@@ -207,7 +212,7 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
       const saveRes = await ApiService.updateAssessorProfile({
         newDocument: {
           docType,
-          title: docTitle.trim() || `${docType} Document`,
+          title: docTitle.trim() || docTypeDisplay(docType, isHi),
           fileRef,
           fileName: picked.name,
           expiryDate: docExpiry.trim(),
@@ -220,6 +225,23 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
         showAppToast(t('दस्तावेज़ अपलोड हुआ', 'Document uploaded'), picked.name, 'success');
       } else {
         showAppAlert(t('त्रुटि', 'Error'), saveRes?.error || t('दस्तावेज़ सहेजा नहीं जा सका।', 'Could not save document metadata.'));
+      }
+    } catch (e: any) {
+      showAppAlert(t('त्रुटि', 'Error'), e?.message || t('अपलोड विफल।', 'Upload failed.'));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDeleteDoc = async (docId: string) => {
+    setUploading(true);
+    try {
+      const res = await ApiService.deleteAssessorDocument(docId);
+      if (res?.success && res.profile) {
+        onProfileUpdated(res.profile);
+        showAppToast(t('दस्तावेज़ हटाया गया', 'Document removed'), '', 'info');
+      } else {
+        showAppAlert(t('त्रुटि', 'Error'), res?.error || t('हटाया नहीं जा सका।', 'Could not delete document.'));
       }
     } finally {
       setUploading(false);
@@ -234,15 +256,20 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
     setWorkModes((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]));
   };
 
-  const docRows: { label: string; type: AssessorDocumentItem['docType']; status: string; note?: string; expiry?: string; name?: string }[] =
+  const docRows: { id?: string; label: string; type: AssessorDocumentItem['docType']; status: string; note?: string; expiry?: string; name?: string; canDelete?: boolean }[] =
     profile.assessorDocuments.length > 0
       ? profile.assessorDocuments.map((d) => ({
-          label: d.title || d.docType,
+          id: d.id,
+          label:
+            !d.title || /Document$/i.test(d.title)
+              ? docTypeDisplay(d.docType, isHi)
+              : d.title,
           type: d.docType,
           status: d.status,
           note: d.reviewerNote,
           expiry: d.expiryDate,
           name: d.fileName,
+          canDelete: d.status !== 'VERIFIED',
         }))
       : [
           { label: t('रिज्यूमे', 'Resume'), type: 'RESUME', status: profile.legacyDocs.hasResume ? 'UPLOADED' : 'MISSING' },
@@ -256,37 +283,34 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
       {/* Identity & Privacy Summary */}
       <View style={s.card}>
         <View style={s.cardHead}>
-          <View style={s.headLeft}>
+          <View style={[s.headLeft, { flex: 1, minWidth: 120 }]}>
             <SetuIcon name="shield-check" size={18} color={P.indigo} />
-            <Text style={s.cardTitle}>{t('सत्यापित असेसर पहचान', 'Verified Assessor Identity')}</Text>
+            <Text style={s.cardTitle} numberOfLines={1}>{t('पहचान', 'Identity')}</Text>
           </View>
-          <View style={[s.badge, { backgroundColor: profile.verified ? P.successBg : P.warningBg }]}>
+          <View style={[s.badge, { backgroundColor: profile.verified ? P.successBg : P.warningBg, flexShrink: 0 }]}>
             <Text style={[s.badgeText, { color: profile.verified ? P.success : P.warning }]}>
-              {profile.verified ? t('सत्यापित', 'Verified') : t('समीक्षाधीन', 'Pending Review')}
+              {profile.verified ? t('सत्यापित', 'Verified') : t('लंबित', 'Pending')}
             </Text>
           </View>
         </View>
         <View style={s.gridRow}>
           <View style={s.kvBox}>
-            <Text style={s.kvLabel}>{t('प्रोफाइल पूर्णता', 'Profile Completion')}</Text>
+            <Text style={s.kvLabel}>{t('पूर्णता', 'Completion')}</Text>
             <Text style={s.kvVal}>{completion.percent}%</Text>
           </View>
           <View style={s.kvBox}>
-            <Text style={s.kvLabel}>{t('आधार (मास्क्ड)', 'Aadhaar (Masked)')}</Text>
-            <Text style={s.kvVal}>{profile.aadhaarMasked || t('अपलोड नहीं', 'Not provided')}</Text>
+            <Text style={s.kvLabel}>{t('आधार', 'Aadhaar')}</Text>
+            <Text style={s.kvVal} numberOfLines={1}>{cleanMaskedId(profile.aadhaarMasked) || '—'}</Text>
           </View>
           <View style={s.kvBox}>
-            <Text style={s.kvLabel}>{t('पैन (मास्क्ड)', 'PAN (Masked)')}</Text>
-            <Text style={s.kvVal}>{profile.panMasked || t('अपलोड नहीं', 'Not provided')}</Text>
+            <Text style={s.kvLabel}>{t('पैन', 'PAN')}</Text>
+            <Text style={s.kvVal} numberOfLines={1}>{cleanMaskedId(profile.panMasked) || '—'}</Text>
           </View>
         </View>
         <View style={s.privacyNote}>
           <SetuIcon name="lock" size={14} color={P.info} />
           <Text style={s.privacyText}>
-            {t(
-              'आधार, पैन, जन्म तिथि और निजी दस्तावेज़ सार्वजनिक रूप से कभी नहीं दिखाए जाते।',
-              'Aadhaar, PAN, DOB, and private files are never exposed publicly.'
-            )}
+            {t('ID व निजी फाइलें सार्वजनिक रूप से छिपी हैं।', 'Private IDs and documents are never shown publicly.')}
           </Text>
         </View>
       </View>
@@ -360,14 +384,14 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
             style={[s.input, { flex: 1 }]}
             value={skillInput}
             onChangeText={setSkillInput}
-            placeholder={t('कौशल जोड़ें', 'Add skill (e.g. TPI Audit)')}
+            placeholder={t('कौशल लिखें', 'Add skill')}
             placeholderTextColor={P.textMuted}
           />
           <TouchableOpacity
             style={s.secondaryBtn}
             onPress={() => {
               const sk = skillInput.trim();
-              if (!sk || skills.includes(sk)) return;
+              if (!sk || skills.some((x) => x.toLowerCase() === sk.toLowerCase())) return;
               setSkills((prev) => [...prev, sk]);
               setSkillInput('');
             }}
@@ -376,11 +400,22 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
             <Text style={s.secondaryBtnText}>{t('जोड़ें', 'Add')}</Text>
           </TouchableOpacity>
         </View>
+        <View style={[s.chipWrap, { marginTop: 6 }]}>
+          {SUGGESTED_ASSESSOR_SKILLS.filter((sg) => !skills.some((x) => x.toLowerCase() === sg.toLowerCase())).slice(0, 6).map((sg) => (
+            <TouchableOpacity key={sg} style={s.chip} onPress={() => setSkills((prev) => [...prev, sg])}>
+              <Text style={s.chipText}>+ {sg}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
         {skills.length > 0 && (
-          <View style={[s.chipWrap, { marginTop: 8 }]}>
+          <View style={[s.chipWrap, { marginTop: 6 }]}>
             {skills.map((sk) => (
-              <TouchableOpacity key={sk} style={s.tagChip} onPress={() => setSkills((prev) => prev.filter((x) => x !== sk))}>
-                <Text style={s.tagChipText}>{sk}</Text>
+              <TouchableOpacity
+                key={sk}
+                style={[s.tagChip, { maxWidth: '100%' }]}
+                onPress={() => setSkills((prev) => prev.filter((x) => x !== sk))}
+              >
+                <Text style={[s.tagChipText, { flexShrink: 1 }]} numberOfLines={1}>{sk}</Text>
                 <SetuIcon name="x" size={12} color={P.indigo} />
               </TouchableOpacity>
             ))}
@@ -510,28 +545,35 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
             ? { label: t('अपलोड शेष', 'Not Uploaded'), color: P.textMuted, bg: P.surfaceAlt }
             : statusMeta(d.status, isHi);
           return (
-            <View key={`${d.type}_${idx}`} style={s.listItem}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.itemTitle}>{d.label}</Text>
+            <View key={d.id || `${d.type}_${idx}`} style={s.listItem}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={s.itemTitle} numberOfLines={1}>{d.label}</Text>
                 {(d.name || d.expiry || d.note) && (
-                  <Text style={s.itemSub}>
+                  <Text style={s.itemSub} numberOfLines={1}>
                     {[d.name, d.expiry ? `${t('समाप्ति', 'Exp')}: ${d.expiry}` : '', d.note].filter(Boolean).join(' • ')}
                   </Text>
                 )}
               </View>
-              <View style={[s.badge, { backgroundColor: meta.bg }]}>
-                <Text style={[s.badgeText, { color: meta.color }]}>{meta.label}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                <View style={[s.badge, { backgroundColor: meta.bg }]}>
+                  <Text style={[s.badgeText, { color: meta.color }]}>{meta.label}</Text>
+                </View>
+                {d.canDelete && d.id && (
+                  <TouchableOpacity disabled={uploading} onPress={() => void handleDeleteDoc(d.id!)}>
+                    <SetuIcon name="trash" size={15} color={P.danger} />
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
           );
         })}
 
         <View style={s.addBox}>
-          <Text style={s.label}>{t('दस्तावेज़ प्रकार', 'Document Type')}</Text>
+          <Text style={s.label}>{t('प्रकार', 'Type')}</Text>
           <View style={s.chipWrap}>
-            {(['RESUME', 'AADHAAR', 'PAN', 'DEGREE', 'MARKSHEET', 'CERTIFICATION', 'PORTFOLIO'] as const).map((dt) => (
-              <TouchableOpacity key={dt} style={[s.chip, docType === dt && s.chipActive]} onPress={() => setDocType(dt)}>
-                <Text style={[s.chipText, docType === dt && s.chipTextActive]}>{dt}</Text>
+            {DOC_TYPE_OPTIONS.map((dt) => (
+              <TouchableOpacity key={dt.id} style={[s.chip, docType === dt.id && s.chipActive]} onPress={() => setDocType(dt.id)}>
+                <Text style={[s.chipText, docType === dt.id && s.chipTextActive]}>{isHi ? dt.hi : dt.en}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -568,6 +610,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
   },
   headLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },

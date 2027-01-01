@@ -115,7 +115,7 @@ const {
   seedLocalDemoAccounts,
 } = require('./localDemoAccounts');
 const { registerP3Routes, isDemoRecord } = require('./p3Routes');
-const { registerAssessorRoutes } = require('./assessorRoutes');
+const { registerAssessorRoutes, cleanSkillChips } = require('./assessorRoutes');
 const { sendTransactionalSms, registerAdminExtraRoutes } = require('./adminExtraRoutes');
 const { registerAdminAgentRoutes } = require('./adminAgentRoutes');
 const { scoreSearchMatch, normalizeSearchQuery } = require('../shared/searchNormalizer');
@@ -1134,6 +1134,7 @@ async function verifyFirebaseIdToken(idToken) {
 }
 
 async function upsertAuthenticatedUserAndIssueToken({
+  userId = '',
   cleanPhone,
   firebaseUid = '',
   email = '',
@@ -1148,7 +1149,8 @@ async function upsertAuthenticatedUserAndIssueToken({
   const dbStatus = getDbStatus();
 
   if (dbStatus.isMongoConnected) {
-    if (firebaseUid) user = await models.User.findOne({ firebaseUid });
+    if (userId && mongoose.isValidObjectId(userId)) user = await models.User.findById(userId);
+    if (!user && firebaseUid) user = await models.User.findOne({ firebaseUid });
     if (!user && email) user = await models.User.findOne({ email });
     if (!user && cleanPhone) user = await models.User.findOne({ phone: cleanPhone });
 
@@ -1175,20 +1177,7 @@ async function upsertAuthenticatedUserAndIssueToken({
         vendorId: normalizedRole === 'VENDOR' ? newSetuId : '',
       });
 
-      if (normalizedRole === 'CONTRACTOR' || normalizedRole === 'VENDOR') {
-        await models.KycApplication.create({
-          customId: `kyc_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
-          userId: user._id.toString(),
-          name: user.name,
-          role: user.role,
-          tradeOrShop: user.tradeOrShop || (normalizedRole === 'CONTRACTOR' ? 'कुशल कारीगर' : 'दुकानदार'),
-          phone: cleanPhone,
-          docType: 'AADHAAR',
-          docNumber: user.setuId,
-          docFilePath: safeIdProof,
-          status: 'PENDING',
-        });
-      }
+      // Do NOT create blank placeholder KYC rows before onboarding submits real details/docs!
     } else {
       let modified = false;
       if (firebaseUid && !user.firebaseUid) { user.firebaseUid = firebaseUid; modified = true; }
@@ -1210,7 +1199,8 @@ async function upsertAuthenticatedUserAndIssueToken({
   } else {
     const localData = readLocalDb();
     if (!localData.users) localData.users = [];
-    if (firebaseUid) user = localData.users.find((u) => u.firebaseUid === firebaseUid);
+    if (userId) user = localData.users.find((u) => u.id === userId);
+    if (!user && firebaseUid) user = localData.users.find((u) => u.firebaseUid === firebaseUid);
     if (!user && email) user = localData.users.find((u) => u.email === email);
     if (!user && cleanPhone) user = localData.users.find((u) => u.phone === cleanPhone);
 
@@ -1237,23 +1227,7 @@ async function upsertAuthenticatedUserAndIssueToken({
         vendorId: normalizedRole === 'VENDOR' ? newSetuId : '',
       };
       localData.users.push(user);
-      if (normalizedRole === 'CONTRACTOR' || normalizedRole === 'VENDOR') {
-        if (!Array.isArray(localData.kycApplications)) localData.kycApplications = [];
-        localData.kycApplications.unshift({
-          id: `kyc_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
-          customId: `kyc_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
-          userId: user.id,
-          name: user.name,
-          role: user.role,
-          tradeOrShop: user.tradeOrShop || (normalizedRole === 'CONTRACTOR' ? 'कुशल कारीगर' : 'दुकानदार'),
-          phone: cleanPhone,
-          docType: 'AADHAAR',
-          docNumber: user.setuId,
-          docFilePath: safeIdProof,
-          status: 'PENDING',
-          appliedDate: new Date().toLocaleDateString('hi-IN'),
-        });
-      }
+      // Do NOT create blank placeholder KYC rows before onboarding submits real details/docs!
       writeLocalDb(localData);
     } else {
       let modified = false;
@@ -1289,7 +1263,7 @@ async function upsertAuthenticatedUserAndIssueToken({
     supplierId: user.supplierId || '',
   };
   const token = createToken(tokenPayload);
-  const refreshToken = createRefreshToken({ userId: tokenPayload.userId, role: user.role, setuId: user.setuId, phone: user.phone });
+  const refreshToken = createRefreshToken({ userId: tokenPayload.userId, role: user.role, setuId: user.setuId, phone: user.phone, email: user.email || '' });
 
   return {
     needsPhone: false,
@@ -1749,7 +1723,7 @@ app.post('/api/auth/register-email', aiRateLimiter('email_reg_ip', 15), async (r
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
       return res.status(400).json({ error: 'कृपया वैध ईमेल पता दर्ज करें।' });
     }
-    if (!cleanPhone || !INDIAN_MOBILE_REGEX.test(cleanPhone)) {
+    if (cleanPhone && !INDIAN_MOBILE_REGEX.test(cleanPhone)) {
       return res.status(400).json({ error: 'कृपया 10 अंकों का वैध भारतीय मोबाइल नंबर दर्ज करें।' });
     }
     if (password.length < 6) {
@@ -1757,21 +1731,24 @@ app.post('/api/auth/register-email', aiRateLimiter('email_reg_ip', 15), async (r
     }
     const pwHash = hashPassword(password);
     if (getDbStatus().isMongoConnected) {
-      const existing = await models.User.findOne({ $or: [{ email: cleanEmail }, { phone: cleanPhone }] });
+      const orChecks = [{ email: cleanEmail }];
+      if (cleanPhone) orChecks.push({ phone: cleanPhone });
+      const existing = await models.User.findOne({ $or: orChecks });
       if (existing) {
         return res.status(409).json({
+          code: 'ACCOUNT_EXISTS',
           error: existing.passwordHash
-            ? 'यह ईमेल या मोबाइल पहले से पंजीकृत है। कृपया साइन-इन करें।'
-            : 'यह मोबाइल नंबर पहले से पंजीकृत है। कृपया पहले OTP से लॉगिन करें और अकाउंट सेटिंग से ईमेल जोड़ें।',
+            ? 'This email or mobile is already registered. Please Sign In.'
+            : 'This email/mobile already exists via Google or OTP login. Please sign in with that method.',
         });
       }
       const prefix = normalizedRole === 'CONTRACTOR' ? 'PRO' : normalizedRole === 'VENDOR' ? 'VEN' : 'CUS';
       const setuId = `SETU-${prefix}-${crypto.randomInt(100000, 1000000)}`;
       await models.User.create({
-        phone: cleanPhone,
+        phone: cleanPhone || '',
         email: cleanEmail,
         passwordHash: pwHash,
-        name: safeName || 'नया उपयोगकर्ता',
+        name: safeName || 'SETU Partner',
         role: normalizedRole,
         setuId,
         vendorId: normalizedRole === 'VENDOR' ? setuId : '',
@@ -1780,23 +1757,24 @@ app.post('/api/auth/register-email', aiRateLimiter('email_reg_ip', 15), async (r
       const localData = readLocalDb();
       if (!localData.users) localData.users = [];
       const existing = localData.users.find(
-        (x) => (x.email && String(x.email).toLowerCase() === cleanEmail) || x.phone === cleanPhone
+        (x) => (x.email && String(x.email).toLowerCase() === cleanEmail) || (cleanPhone && x.phone === cleanPhone)
       );
       if (existing) {
         return res.status(409).json({
+          code: 'ACCOUNT_EXISTS',
           error: existing.passwordHash
-            ? 'यह ईमेल या मोबाइल पहले से पंजीकृत है। कृपया साइन-इन करें।'
-            : 'यह मोबाइल नंबर पहले से पंजीकृत है। कृपया पहले OTP से लॉगिन करें।',
+            ? 'This email or mobile is already registered. Please Sign In.'
+            : 'This email/mobile already exists via Google or OTP login. Please sign in with that method.',
         });
       }
       const prefix = normalizedRole === 'CONTRACTOR' ? 'PRO' : normalizedRole === 'VENDOR' ? 'VEN' : 'CUS';
       const setuId = `SETU-${prefix}-${crypto.randomInt(100000, 1000000)}`;
       const u = {
         id: `u_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
-        phone: cleanPhone,
+        phone: cleanPhone || '',
         email: cleanEmail,
         passwordHash: pwHash,
-        name: safeName || 'नया उपयोगकर्ता',
+        name: safeName || 'SETU Partner',
         role: normalizedRole,
         setuId,
         kycVerified: false,
@@ -1807,7 +1785,7 @@ app.post('/api/auth/register-email', aiRateLimiter('email_reg_ip', 15), async (r
     }
 
     const authResult = await upsertAuthenticatedUserAndIssueToken({
-      cleanPhone,
+      cleanPhone: cleanPhone || '',
       email: cleanEmail,
       safeName,
       normalizedRole,
@@ -1815,13 +1793,22 @@ app.post('/api/auth/register-email', aiRateLimiter('email_reg_ip', 15), async (r
     });
     return res.json({
       success: true,
-      message: 'खाता सफलतापूर्वक बन गया और लॉगिन हुआ!',
+      message: 'Account created and signed in.',
       user: authResult.user,
       token: authResult.token,
       refreshToken: authResult.refreshToken,
     });
   } catch (err) {
-    return res.status(500).json({ error: 'पंजीकरण त्रुटि: ' + err.message });
+    if (err && err.code === 11000) {
+      const dupKey = JSON.stringify(err.keyPattern || {});
+      return res.status(409).json({
+        code: 'DUPLICATE_KEY',
+        error: dupKey.includes('phone')
+          ? 'Unable to create another email-only account until database phone index allows blank values. Please sign in with Google or contact admin.'
+          : 'This email is already registered. Please Sign In.',
+      });
+    }
+    return res.status(500).json({ error: 'Registration error: ' + err.message });
   }
 });
 
@@ -1847,12 +1834,15 @@ app.post('/api/auth/login-password', aiRateLimiter('pw_login_ip', 20), async (re
         (u) => (cleanEmail && String(u.email || '').toLowerCase() === cleanEmail) || (cleanPhone.length === 10 && u.phone === cleanPhone)
       );
     }
-    if (!user) return res.status(401).json({ error: 'इस ईमेल या मोबाइल से कोई खाता नहीं मिला।' });
+    if (!user) return res.status(401).json({ code: 'USER_NOT_FOUND', error: 'No account found with this email or mobile.' });
     if (user.role === 'ADMIN') {
-      return res.status(403).json({ error: '⛔ एडमिन खातों के लिए केवल एडमिन लॉगिन द्वार का उपयोग करें।' });
+      return res.status(403).json({ code: 'ADMIN_BLOCKED', error: 'Use the Admin portal to sign in.' });
     }
-    if (!user.passwordHash || !verifyPassword(password, user.passwordHash)) {
-      return res.status(401).json({ error: 'गलत पासवर्ड दर्ज किया गया है। यदि आपने पासवर्ड सेट नहीं किया तो OTP से लॉगिन करें।' });
+    if (!user.passwordHash) {
+      return res.status(401).json({ code: 'NO_PASSWORD_SET', error: 'This account uses Google or OTP login.' });
+    }
+    if (!verifyPassword(password, user.passwordHash)) {
+      return res.status(401).json({ code: 'INVALID_PASSWORD', error: 'Incorrect password. Please try again.' });
     }
     const authResult = await upsertAuthenticatedUserAndIssueToken({
       cleanPhone: user.phone,
@@ -1881,6 +1871,8 @@ app.post('/api/auth/refresh', aiRateLimiter('refresh_ip', 30), async (req, res) 
       return res.status(401).json({ error: 'अमान्य या समाप्त रिफ्रेश टोकन। कृपया पुनः लॉगिन करें।' });
     }
     const authResult = await upsertAuthenticatedUserAndIssueToken({
+      userId: String(decoded.userId || ''),
+      email: String(decoded.email || ''),
       cleanPhone: String(decoded.phone || ''),
       normalizedRole: decoded.role,
     });
@@ -3044,7 +3036,9 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
           workScope: customWorkScope ? [customWorkScope] : undefined,
           bio:
             customBio ||
-            `${safeName} - SETU पंजीकृत ${proRoleBadge} (${expYears} वर्ष का अनुभव)${partnerTier === 'TURNKEY_CONTRACTOR' ? ' • योजना से अंतिम हैंडओवर तक टर्नकी दायरा' : ''}${partnerData.hasOwnTools ? ' • स्वयं के उपकरण उपलब्ध' : ''}`,
+            (category === 'audit_assessment'
+              ? [cleanQualification, expYears > 0 ? `${expYears} yrs experience` : ''].filter(Boolean).join(' • ') || 'Independent Assessor'
+              : `${safeName} - SETU पंजीकृत ${proRoleBadge} (${expYears} वर्ष का अनुभव)${partnerTier === 'TURNKEY_CONTRACTOR' ? ' • योजना से अंतिम हैंडओवर तक टर्नकी दायरा' : ''}${partnerData.hasOwnTools ? ' • स्वयं के उपकरण उपलब्ध' : ''}`),
           avatar: safeAvatarUrl,
           rating: 0,
           reviewsCount: 0,
@@ -3072,7 +3066,7 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
           available: true,
           phone: cleanPhone,
           phoneMasked: `+91 ${cleanPhone.slice(0, 2)}XXX-XX${cleanPhone.slice(-3)}`,
-          skills: Array.from(new Set([safeTradeOrShop || 'कारीगरी', ...normalizedSubCategories, 'SETU पंजीकृत'])).filter(Boolean),
+          skills: cleanSkillChips([safeTradeOrShop, ...normalizedSubCategories]),
           portfolioPhotos: finalPortfolioPhotos,
         });
         savedUser.contractorId = contractorCustomId;
@@ -3281,7 +3275,9 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
           locality: asStr(partnerData.locality || '', 80).trim(),
           bio:
             customBio ||
-            `${safeName} - SETU पंजीकृत ${proRoleBadge} (${expYears} वर्ष का अनुभव)${partnerTier === 'TURNKEY_CONTRACTOR' ? ' • योजना से अंतिम हैंडओवर तक टर्नकी दायरा' : ''}${partnerData.hasOwnTools ? ' • स्वयं के उपकरण उपलब्ध' : ''}`,
+            (category === 'audit_assessment'
+              ? [cleanQualification, expYears > 0 ? `${expYears} yrs experience` : ''].filter(Boolean).join(' • ') || 'Independent Assessor'
+              : `${safeName} - SETU पंजीकृत ${proRoleBadge} (${expYears} वर्ष का अनुभव)${partnerTier === 'TURNKEY_CONTRACTOR' ? ' • योजना से अंतिम हैंडओवर तक टर्नकी दायरा' : ''}${partnerData.hasOwnTools ? ' • स्वयं के उपकरण उपलब्ध' : ''}`),
           primaryRateType: asStr(partnerData.primaryRateType || partnerData.unitLabel || 'दिहाड़ी', 60),
           dailyWageRate,
           helperRate,
@@ -3296,7 +3292,7 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
           available: true,
           phone: cleanPhone,
           phoneMasked: `+91 ${cleanPhone.slice(0, 2)}XXX-XX${cleanPhone.slice(-3)}`,
-          skills: Array.from(new Set([safeTradeOrShop || 'कारीगरी', ...normalizedSubCategories, 'SETU पंजीकृत'])).filter(Boolean),
+          skills: cleanSkillChips([safeTradeOrShop, ...normalizedSubCategories]),
           portfolioPhotos: finalPortfolioPhotos,
         };
         savedUser.contractorId = contractorCustomId;

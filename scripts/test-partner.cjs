@@ -706,6 +706,118 @@ test('7. Public /api/health hides DB hostname and REQUIRE_OTP_FOR_PARTNER_REGIST
     assert.equal(ledger.summary.totalEarned, 4000);
     assert.equal(ledger.summary.reimbursementsApproved, 700);
     assert.equal(ledger.summary.totalDeductions, 200);
+
+    // === EMAIL-ONLY AUTH, REFRESH, ZERO DUPLICATE KYC, CLEAN SKILLS & DOC DEDUPE ===
+    // 9. Clean Assessor bio + clean skill chips + masked Aadhaar without Hindi prefix
+    assert.ok(!/कारीगर|स्वयं के उपकरण/.test(assessorJson.contractor?.bio || ''), `Assessor bio must be clean, got: ${assessorJson.contractor?.bio}`);
+    const beforeKycCount = (JSON.parse(fs.readFileSync(tmpDb, 'utf8')).kycApplications || []).length;
+    const emailRegRes = await fetch(`${base}/api/auth/register-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'newpartner@test.local',
+        password: 'StrongPassword!1',
+        fullName: 'New Email Partner',
+        role: 'CONTRACTOR',
+      }),
+    });
+    const emailRegJson = await emailRegRes.json();
+    assert.equal(emailRegRes.status, 200, `Email-only signup must succeed without phone: ${JSON.stringify(emailRegJson)}`);
+    assert.equal(emailRegJson.success, true);
+    assert.ok(emailRegJson.token && emailRegJson.refreshToken);
+    const afterKycCount = (JSON.parse(fs.readFileSync(tmpDb, 'utf8')).kycApplications || []).length;
+    assert.equal(afterKycCount, beforeKycCount, 'Email-only signup must NOT create blank placeholder KYC row');
+
+    // Duplicate email signup -> 409 ACCOUNT_EXISTS
+    const dupRegRes = await fetch(`${base}/api/auth/register-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'newpartner@test.local',
+        password: 'StrongPassword!1',
+        fullName: 'Dup Partner',
+        role: 'CONTRACTOR',
+      }),
+    });
+    const dupRegJson = await dupRegRes.json();
+    assert.equal(dupRegRes.status, 409);
+    assert.equal(dupRegJson.code, 'ACCOUNT_EXISTS');
+
+    // Password login: right password -> 200, wrong password -> 401 INVALID_PASSWORD
+    const wrongPwRes = await fetch(`${base}/api/auth/login-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'newpartner@test.local', password: 'WrongPassword!' }),
+    });
+    const wrongPwJson = await wrongPwRes.json();
+    assert.equal(wrongPwRes.status, 401);
+    assert.equal(wrongPwJson.code, 'INVALID_PASSWORD');
+
+    const okPwRes = await fetch(`${base}/api/auth/login-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'newpartner@test.local', password: 'StrongPassword!1' }),
+    });
+    const okPwJson = await okPwRes.json();
+    assert.equal(okPwRes.status, 200);
+    assert.equal(okPwJson.success, true);
+
+    // Refresh token MUST work for email-only user (blank phone)
+    const refRes = await fetch(`${base}/api/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: okPwJson.refreshToken }),
+    });
+    const refJson = await refRes.json();
+    assert.equal(refRes.status, 200, `Email-only token refresh must return 200: ${JSON.stringify(refJson)}`);
+    assert.ok(refJson.token);
+
+    // Skill chip cleaning + Aadhaar mask prefix removal + duplicate doc update + delete unverified doc
+    const dirtyUp = await (await fetch(`${base}/api/assessor/profile`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({
+        skills: [
+          'assessor_skill_nsdc',
+          'audit_infra_tpi',
+          'मान्यता एवं गुणवत्ता प्रमाणन थर्ड-पार्टी क्वालिटी व संस्था ऑडिटर (मान्यता)',
+          'मान्यता एवं गुणवत्ता प्रमाणन थर्ड-पार्टी क्वालिटी व संस्था ऑडिटर',
+          'SETU पंजीकृत',
+          'tpi audit',
+        ],
+        newDocument: { docType: 'CERTIFICATION', fileRef: 'setu_toa_2.pdf', fileName: 'toa.pdf', expiryDate: '2029-01-01' },
+      }),
+    })).json();
+    assert.equal(dirtyUp.success, true);
+    assert.ok(!dirtyUp.profile.skills.includes('assessor_skill_nsdc'), 'raw ID must be mapped');
+    assert.ok(!dirtyUp.profile.skills.includes('SETU पंजीकृत'), 'placeholder chip must be stripped');
+    assert.ok(dirtyUp.profile.skills.includes('Skill Assessment'));
+    assert.ok(dirtyUp.profile.skills.includes('Civil / TPI Audit'));
+    assert.equal(dirtyUp.profile.skills.filter((s) => s === 'Quality Audit').length, 1, 'duplicate legacy Hindi skills must dedupe to 1 Quality Audit');
+    assert.ok(!String(dirtyUp.profile.aadhaarMasked || '').startsWith('आधार:'), `Aadhaar mask must drop Hindi prefix: ${dirtyUp.profile.aadhaarMasked}`);
+    assert.equal(dirtyUp.profile.assessorDocuments.length, 1, 're-uploading same docType+fileName must update instead of duplicating');
+    assert.equal(dirtyUp.profile.assessorDocuments[0].title, 'Certificate', 'missing title must default to clean Certificate');
+
+    // Delete unverified doc succeeds; verified doc delete blocked with 400
+    const docIdToDel = dirtyUp.profile.assessorDocuments[0].id;
+    const delOkRes = await fetch(`${base}/api/assessor/profile/documents/${docIdToDel}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${assessorTok}` },
+    });
+    const delOkJson = await delOkRes.json();
+    assert.equal(delOkRes.status, 200);
+    assert.equal(delOkJson.profile.assessorDocuments.length, 0);
+
+    // Seed verified doc and verify deletion is blocked with 400
+    const dbVer = JSON.parse(fs.readFileSync(tmpDb, 'utf8'));
+    const cVer = dbVer.contractors.find((x) => (x.customId || x.id) === assessorId);
+    cVer.assessorDocuments = [{ id: 'doc_verified_lock', docType: 'PAN', title: 'PAN Card', fileRef: 'setu_pan_lock.pdf', fileName: 'pan.pdf', status: 'VERIFIED' }];
+    fs.writeFileSync(tmpDb, JSON.stringify(dbVer));
+    const delBlockedRes = await fetch(`${base}/api/assessor/profile/documents/doc_verified_lock`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${assessorTok}` },
+    });
+    assert.equal(delBlockedRes.status, 400, 'VERIFIED document must not be deletable by owner');
   } finally {
     await new Promise((r) => server.close(r));
     fs.rmSync(tmpDir, { recursive: true, force: true });

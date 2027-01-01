@@ -269,9 +269,22 @@ export async function pickDocumentFile(): Promise<PickedMedia | null> {
       input.accept = 'application/pdf,image/jpeg,image/png,image/webp';
       input.style.display = 'none';
       let settled = false;
+      let focusTimer: ReturnType<typeof setTimeout> | null = null;
+      const onWindowFocus = () => {
+        if (focusTimer) clearTimeout(focusTimer);
+        focusTimer = setTimeout(() => {
+          if (!settled && (!input.files || input.files.length === 0)) {
+            finish(null);
+          }
+        }, 2000);
+      };
       const finish = (val: PickedMedia | null) => {
         if (settled) return;
         settled = true;
+        if (focusTimer) clearTimeout(focusTimer);
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('focus', onWindowFocus);
+        }
         try {
           input.remove();
         } catch {
@@ -280,6 +293,9 @@ export async function pickDocumentFile(): Promise<PickedMedia | null> {
         resolve(val);
       };
       input.addEventListener('cancel', () => finish(null));
+      if (typeof window !== 'undefined') {
+        window.addEventListener('focus', onWindowFocus);
+      }
       input.addEventListener('change', () => {
         const file = input.files?.[0];
         if (!file) {

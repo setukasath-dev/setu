@@ -358,21 +358,29 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
     try {
       // BE-01: Try SETU native backend password/email auth first (works seamlessly for Partners & Customers without DLT SMS!)
       if (!isEmailSignup) {
-        const directRes = await ApiService.loginPassword(cleanEmail, password).catch(() => null);
+        const directRes = await ApiService.loginPassword(cleanEmail, password).catch((err: any) => ({
+          success: false,
+          code: err?.code,
+          error: err?.message,
+        }));
         if (directRes && directRes.success && directRes.token && directRes.user) {
           ApiService.setAuthToken(directRes.token);
           persistWebUserAndNotify(directRes.user, directRes.refreshToken);
           return;
         }
+        // Do NOT swallow invalid-password errors from native accounts!
+        if (directRes?.code === 'INVALID_PASSWORD' || directRes?.code === 'ADMIN_BLOCKED') {
+          throw new Error(directRes.error || 'Incorrect password.');
+        }
       } else {
         const directReg = await ApiService.registerEmail({
           email: cleanEmail,
           password,
-          phone: cleanSignupPhone,
+          phone: cleanSignupPhone || undefined,
           fullName: name.trim(),
           role: isPartnerPortal ? 'CONTRACTOR' : backendRoleForTab(activeRoleTab),
           partnerTier: isPartnerPortal ? undefined : partnerTierForTab(activeRoleTab),
-        }).catch((err: any) => ({ success: false, error: err?.message }));
+        }).catch((err: any) => ({ success: false, code: err?.code, error: err?.message }));
         if (directReg && directReg.success && directReg.token && directReg.user) {
           ApiService.setAuthToken(directReg.token);
           persistWebUserAndNotify(directReg.user, directReg.refreshToken);
