@@ -2157,10 +2157,14 @@ export const ApiService = {
     });
   },
 
-  getAdminKycDocumentDataUrl: async (kycId: string): Promise<string | null> => {
+  getAdminKycDocumentDataUrl: async (
+    kycId: string,
+    docType?: 'aadhaar' | 'pan' | 'resume' | 'degree' | 'license'
+  ): Promise<string | null> => {
     try {
       const headers = ApiService.getHeaders();
-      const res = await fetchWithTimeout(`${API_BASE_URL}/admin/kyc/${encodeURIComponent(kycId)}/document`, { headers }, 15000);
+      const qs = docType && docType !== 'aadhaar' ? `?doc=${encodeURIComponent(docType)}` : '';
+      const res = await fetchWithTimeout(`${API_BASE_URL}/admin/kyc/${encodeURIComponent(kycId)}/document${qs}`, { headers }, 15000);
       if (!res.ok) return null;
       const blob = await res.blob();
       if (typeof FileReader !== 'undefined') {

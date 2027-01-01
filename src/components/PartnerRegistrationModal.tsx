@@ -15,7 +15,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { COLORS } from '../theme/colors';
 import { useTheme } from '../theme/ThemeContext';
-import { pickImageFromGallery, capturePhotoFromCamera } from '../utils/mediaPicker';
+import { pickImageFromGallery, capturePhotoFromCamera, pickDocumentFile } from '../utils/mediaPicker';
 import { ApiService } from '../services/api';
 import { Language, pickLang } from '../i18n/translations';
 import { showAppAlert } from '../utils/appAlert';
@@ -124,6 +124,33 @@ interface PartnerRegDraft {
   ifscCode?: string;
   upiId?: string;
   workBioText?: string;
+  dob?: string;
+  qualification?: string;
+  projects?: string;
+  resumeUrl?: string;
+  resumeFileName?: string;
+  panDocUrl?: string;
+  panDocFileName?: string;
+  degreeMarksheetUrl?: string;
+  degreeDocFileName?: string;
+}
+
+function formatDobInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
+function isValidDobString(raw: string): boolean {
+  const m = raw.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!m) return false;
+  const dd = Number(m[1]);
+  const mm = Number(m[2]);
+  const yyyy = Number(m[3]);
+  if (mm < 1 || mm > 12 || dd < 1 || dd > 31 || yyyy < 1940 || yyyy > 2012) return false;
+  const dt = new Date(yyyy, mm - 1, dd);
+  return dt.getFullYear() === yyyy && dt.getMonth() === mm - 1 && dt.getDate() === dd;
 }
 
 function readPartnerDraft(): PartnerRegDraft | null {
@@ -285,7 +312,21 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
   const [ifscCode, setIfscCode] = useState(initialMatchedDraft?.ifscCode || '');
   const [upiId, setUpiId] = useState(initialMatchedDraft?.upiId || '');
   const [aadhaarPhotoUrl, setAadhaarPhotoUrl] = useState(initialMatchedDraft?.aadhaarPhotoUrl || '');
+  const [dob, setDob] = useState(initialMatchedDraft?.dob || '');
+  const [qualification, setQualification] = useState(initialMatchedDraft?.qualification || '');
+  const [projects, setProjects] = useState(initialMatchedDraft?.projects || '');
+  const [resumeUrl, setResumeUrl] = useState(initialMatchedDraft?.resumeUrl || '');
+  const [resumeFileName, setResumeFileName] = useState(initialMatchedDraft?.resumeFileName || '');
+  const [panDocUrl, setPanDocUrl] = useState(initialMatchedDraft?.panDocUrl || '');
+  const [panDocFileName, setPanDocFileName] = useState(initialMatchedDraft?.panDocFileName || '');
+  const [degreeMarksheetUrl, setDegreeMarksheetUrl] = useState(initialMatchedDraft?.degreeMarksheetUrl || '');
+  const [degreeDocFileName, setDegreeDocFileName] = useState(initialMatchedDraft?.degreeDocFileName || '');
   const [isUploading, setIsUploading] = useState(false);
+
+  // Assessor-only clean flow: no Rate Card anywhere in onboarding
+  const isAssessorFlow =
+    partnerTier === 'SKILLED_WORKER' &&
+    (resolvedCanonicalCat === 'audit_assessment' || selectedMainCatId === 'audit_assessment');
 
   // STEP 3: Experience, Tools & Domain-Adaptive Rate Card (Fixed: Audit/IT/Events use real non-sqft rates)
   const activeTurnkeyDomain = resolveTurnkeyDomainKey(`${selectedTurnkeyMainId} ${selectedTurnkeyId}`);
@@ -547,6 +588,15 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
           ifscCode,
           upiId,
           workBioText,
+          dob,
+          qualification,
+          projects,
+          resumeUrl,
+          resumeFileName,
+          panDocUrl,
+          panDocFileName,
+          degreeMarksheetUrl,
+          degreeDocFileName,
         };
         const {
           aadhaarNumber: _sessionAadhaar,
@@ -621,6 +671,15 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
     ifscCode,
     upiId,
     workBioText,
+    dob,
+    qualification,
+    projects,
+    resumeUrl,
+    resumeFileName,
+    panDocUrl,
+    panDocFileName,
+    degreeMarksheetUrl,
+    degreeDocFileName,
   ]);
 
   const handleManualClose = useCallback(() => {
@@ -713,6 +772,45 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
     } catch (err: any) {
       setIsUploading(false);
       showAppAlert('त्रुटि', 'फाइल अपलोड में समस्या: ' + err.message);
+    }
+  };
+
+  const handlePickAssessorDoc = async (docType: 'resume' | 'pan' | 'aadhaar' | 'degree') => {
+    setIsUploading(true);
+    try {
+      const picked = await pickDocumentFile();
+      if (!picked || !picked.base64) {
+        setIsUploading(false);
+        return;
+      }
+      const uploadRes = await ApiService.uploadFile(
+        picked.base64,
+        picked.name || `${docType}_${Date.now()}.pdf`,
+        'kyc',
+        true
+      );
+      setIsUploading(false);
+      if (uploadRes && uploadRes.success) {
+        const fileRef = uploadRes.privateRef || uploadRes.filename;
+        if (docType === 'resume') {
+          setResumeUrl(fileRef);
+          setResumeFileName(picked.name);
+        } else if (docType === 'pan') {
+          setPanDocUrl(fileRef);
+          setPanDocFileName(picked.name);
+        } else if (docType === 'degree') {
+          setDegreeMarksheetUrl(fileRef);
+          setDegreeDocFileName(picked.name);
+        } else {
+          setAadhaarPhotoUrl(fileRef);
+        }
+        showAppAlert('✅ अपलोड सफल', `${picked.name} जुड़ गया है।`);
+      } else {
+        showAppAlert('अपलोड विफल', uploadRes?.error || 'फाइल अपलोड नहीं हो सकी।');
+      }
+    } catch (err: any) {
+      setIsUploading(false);
+      showAppAlert('त्रुटि', 'फाइल अपलोड में समस्या: ' + (err?.message || 'Error'));
     }
   };
 
@@ -868,7 +966,15 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
       }
       if (optionalEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(optionalEmail.trim())) {
         errs.optionalEmail = pickLang(language, 'अमान्य ईमेल पता।', 'Invalid email format.', 'Email galat hai.');
-        backupErr = true;
+        if (!isAssessorFlow) backupErr = true;
+      }
+      if (isAssessorFlow) {
+        if (!optionalEmail.trim()) {
+          errs.optionalEmail = pickLang(language, 'ईमेल दर्ज करें।', 'Email is required.', 'Email daalein.');
+        }
+        if (!isValidDobString(dob)) {
+          errs.dob = pickLang(language, 'सही जन्म तिथि (DD/MM/YYYY) दर्ज करें।', 'Enter valid DOB (DD/MM/YYYY).', 'Sahi DOB (DD/MM/YYYY) daalein.');
+        }
       }
       if (optionalPassword && optionalPassword.length < 6) {
         errs.optionalPassword = pickLang(language, 'पासवर्ड कम से कम 6 अक्षरों का रखें।', 'Password must be at least 6 chars.', 'Password min 6 chars.');
@@ -904,7 +1010,15 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
       }
     } else if (currentStep === 2) {
       let moreStep2Err = false;
-      if (partnerType === 'CONTRACTOR') {
+      if (isAssessorFlow) {
+        if (qualification.trim().length < 2) {
+          errs.qualification = pickLang(language, 'योग्यता (Qualification) दर्ज करें।', 'Qualification is required.', 'Qualification daalein.');
+        }
+        const expNum = experienceYears.trim() === '' ? 0 : Number(experienceYears);
+        if (!Number.isFinite(expNum) || expNum < 0 || expNum > 60) {
+          errs.experienceYears = pickLang(language, 'सही अनुभव (0–60 वर्ष) दर्ज करें।', 'Enter valid experience (0–60 yrs).', 'Sahi experience daalein.');
+        }
+      } else if (partnerType === 'CONTRACTOR') {
         if (partnerTier === 'TURNKEY_CONTRACTOR' && (roleMode === 'GIVER' || roleMode === 'BOTH')) {
           if (neededWorkersScope.trim().length < 3) {
             errs.neededWorkersScope = pickLang(
@@ -1031,6 +1145,10 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
       let optionalKycErr = false;
       let optionalBankErr = false;
 
+      if (isAssessorFlow && !panNumber.trim()) {
+        errs.panNumber = pickLang(language, 'PAN नंबर अनिवार्य है।', 'PAN number is required.', 'PAN number zaroori hai.');
+      }
+
       for (const k of ['aadhaarNumber', 'panNumber', 'gstin', 'registrationNumber'] as const) {
         if (finalCheck.errors[k]) {
           errs[k] = finalCheck.errors[k];
@@ -1038,7 +1156,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
             k === 'aadhaarNumber'
               ? kycRules.aadhaar === 'MANDATORY'
               : k === 'panNumber'
-              ? kycRules.pan === 'MANDATORY'
+              ? kycRules.pan === 'MANDATORY' || isAssessorFlow
               : k === 'gstin'
               ? kycRules.gstin === 'MANDATORY'
               : kycRules.regNo === 'MANDATORY';
@@ -1202,13 +1320,19 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
       city: city.trim(),
       locality: locality.trim(),
       pinCode: pinCode.replace(/\D/g, '').slice(0, 6),
-      primaryRateType: partnerType === 'CONTRACTOR' ? activeMode.primaryRateTypeLabel : 'थोक व खुदरा सप्लायर',
-      primaryRateMode: partnerType === 'CONTRACTOR' ? selectedPrimaryModeId : 'supplier_catalog',
-      dailyWageRate: parsedDaily === 'INVALID' ? null : parsedDaily,
-      helperRate: parsedHelper === 'INVALID' ? null : parsedHelper,
-      contractUnitRate: parsedTheka === 'INVALID' ? null : parsedTheka,
-      unitLabel: (thekaUnitLabel || activeMode.unitHi).trim() || (partnerType === 'VENDOR' ? 'प्रति इकाई' : 'प्रति काम'),
-      additionalRateCards,
+      primaryRateType: isAssessorFlow ? 'Assessor Profile' : partnerType === 'CONTRACTOR' ? activeMode.primaryRateTypeLabel : 'थोक व खुदरा सप्लायर',
+      primaryRateMode: isAssessorFlow ? 'assessor_profile' : partnerType === 'CONTRACTOR' ? selectedPrimaryModeId : 'supplier_catalog',
+      dailyWageRate: isAssessorFlow || parsedDaily === 'INVALID' ? null : parsedDaily,
+      helperRate: isAssessorFlow || parsedHelper === 'INVALID' ? null : parsedHelper,
+      contractUnitRate: isAssessorFlow || parsedTheka === 'INVALID' ? null : parsedTheka,
+      unitLabel: isAssessorFlow ? 'असेसर' : (thekaUnitLabel || activeMode.unitHi).trim() || (partnerType === 'VENDOR' ? 'प्रति इकाई' : 'प्रति काम'),
+      additionalRateCards: isAssessorFlow ? [] : additionalRateCards,
+      dob: isAssessorFlow ? dob.trim() : undefined,
+      qualification: isAssessorFlow ? qualification.trim() : undefined,
+      projects: isAssessorFlow ? projects.trim() : undefined,
+      resumeUrl: isAssessorFlow ? resumeUrl : undefined,
+      panDocUrl: isAssessorFlow ? panDocUrl : undefined,
+      degreeMarksheetUrl: isAssessorFlow ? degreeMarksheetUrl : undefined,
       bio: workBioText.trim() || undefined,
       workScope:
         extraArchetypeFields.scopeDeliverables ||
@@ -1396,9 +1520,9 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
           {/* Visual 3-Step Pill Stepper (Uber / Rapido / Blinkit style) */}
           <View style={[styles.stepperRow, { backgroundColor: themeColors.surface, borderBottomColor: themeColors.cardBorder }]}>
             {[
-              { num: 1, title: pickLang(language, 'काम व शहर', 'Trade & City', 'Kaam & City') },
-              { num: 2, title: pickLang(language, 'रेट व फोटो', 'Rate & Photo', 'Rate & Photo') },
-              { num: 3, title: pickLang(language, 'KYC व भुगतान', 'KYC & Payout', 'KYC & Payout') },
+              { num: 1, title: isAssessorFlow ? pickLang(language, 'बेसिक', 'Basic', 'Basic') : pickLang(language, 'काम व शहर', 'Trade & City', 'Kaam & City') },
+              { num: 2, title: isAssessorFlow ? pickLang(language, 'प्रोफाइल व CV', 'Profile & CV', 'Profile & CV') : pickLang(language, 'रेट व फोटो', 'Rate & Photo', 'Rate & Photo') },
+              { num: 3, title: isAssessorFlow ? pickLang(language, 'दस्तावेज़', 'Docs', 'Docs') : pickLang(language, 'KYC व भुगतान', 'KYC & Payout', 'KYC & Payout') },
             ].map((st) => {
               const isDone = st.num < currentStep;
               const isActive = st.num === currentStep;
@@ -1590,6 +1714,44 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                     />
                   </View>
                   {fieldErrors.phone ? <Text style={styles.inlineErrorText}>{fieldErrors.phone}</Text> : null}
+
+                  {isAssessorFlow && (
+                    <View style={{ marginTop: 6 }}>
+                      <Text style={[styles.label, { color: themeColors.text }]}>
+                        {pickLang(language, 'ईमेल', 'Email', 'Email')}<Text style={styles.reqStar}> *</Text>
+                      </Text>
+                      <TextInput
+                        style={[styles.input, { backgroundColor: themeColors.inputBg, borderColor: themeColors.inputBorder, color: themeColors.text }, Boolean(fieldErrors.optionalEmail) && styles.inputError]}
+                        placeholder="name@email.com"
+                        placeholderTextColor={themeColors.textMuted}
+                        keyboardType="email-address"
+                        autoCapitalize="none"
+                        value={optionalEmail}
+                        onChangeText={(v) => {
+                          setOptionalEmail(v);
+                          if (fieldErrors.optionalEmail) setFieldErrors((p) => ({ ...p, optionalEmail: '' }));
+                        }}
+                      />
+                      {fieldErrors.optionalEmail ? <Text style={styles.inlineErrorText}>{fieldErrors.optionalEmail}</Text> : null}
+
+                      <Text style={[styles.label, { color: themeColors.text }]}>
+                        {pickLang(language, 'जन्म तिथि (DOB)', 'Date of Birth (DOB)', 'DOB')}<Text style={styles.reqStar}> *</Text>
+                      </Text>
+                      <TextInput
+                        style={[styles.input, { backgroundColor: themeColors.inputBg, borderColor: themeColors.inputBorder, color: themeColors.text }, Boolean(fieldErrors.dob) && styles.inputError]}
+                        placeholder="DD/MM/YYYY"
+                        placeholderTextColor={themeColors.textMuted}
+                        keyboardType="numeric"
+                        maxLength={10}
+                        value={dob}
+                        onChangeText={(v) => {
+                          setDob(formatDobInput(v));
+                          if (fieldErrors.dob) setFieldErrors((p) => ({ ...p, dob: '' }));
+                        }}
+                      />
+                      {fieldErrors.dob ? <Text style={styles.inlineErrorText}>{fieldErrors.dob}</Text> : null}
+                    </View>
+                  )}
 
                   {partnerTier === 'TURNKEY_CONTRACTOR' && (
                     <View style={{ marginTop: 10 }}>
@@ -2070,6 +2232,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                 </View>
 
                 {/* Optional Backup Email / Password / PIN Accordion */}
+                {!isAssessorFlow && (
                 <TouchableOpacity
                   onPress={() => setShowOptionalBackup((p) => !p)}
                   style={[styles.collapsiblePill, { backgroundColor: themeColors.surfaceAlt, borderColor: themeColors.cardBorder }]}
@@ -2084,8 +2247,9 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                     )}
                   </Text>
                 </TouchableOpacity>
+                )}
 
-                {showOptionalBackup && (
+                {!isAssessorFlow && showOptionalBackup && (
                   <View style={[styles.sectionCard, { backgroundColor: themeColors.surfaceAlt, borderColor: themeColors.cardBorder }]}>
                     <View style={styles.row}>
                       <View style={{ flex: 1, minWidth: 0 }}>
@@ -2173,7 +2337,79 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                     {fieldErrors.neededWorkersScope ? <Text style={styles.inlineErrorText}>{fieldErrors.neededWorkersScope}</Text> : null}
                   </View>
                 )}
-                {partnerTier === 'TURNKEY_CONTRACTOR' && roleMode === 'GIVER' ? null : partnerType === 'CONTRACTOR' ? (
+                {partnerTier === 'TURNKEY_CONTRACTOR' && roleMode === 'GIVER' ? null : isAssessorFlow ? (
+                  /* ASSESSOR-ONLY STEP 2: Qualification, Experience, Projects & Resume (NO Rate Card!) */
+                  <View style={[styles.sectionCard, { backgroundColor: themeColors.surfaceAlt, borderColor: themeColors.cardBorder, gap: 6 }]}>
+                    <Text style={[styles.sectionCardTitle, { color: themeColors.text }]}>
+                      🎓 {pickLang(language, 'प्रोफाइल व रिज्यूमे', 'Qualification & Resume', 'Qualification & CV')}
+                    </Text>
+
+                    <Text style={[styles.label, { color: themeColors.text, marginTop: 2 }]}>
+                      {pickLang(language, 'योग्यता (Qualification)', 'Qualification', 'Qualification')}<Text style={styles.reqStar}> *</Text>
+                    </Text>
+                    <TextInput
+                      style={[styles.input, { backgroundColor: themeColors.inputBg, borderColor: themeColors.inputBorder, color: themeColors.text }, Boolean(fieldErrors.qualification) && styles.inputError]}
+                      placeholder={pickLang(language, 'उदा. B.Tech / MBA / Graduate / Diploma', 'e.g. B.Tech / MBA / Graduate / Diploma', 'e.g. B.Tech / Graduate')}
+                      placeholderTextColor={themeColors.textMuted}
+                      value={qualification}
+                      onChangeText={(v) => {
+                        setQualification(v);
+                        if (fieldErrors.qualification) setFieldErrors((p) => ({ ...p, qualification: '' }));
+                      }}
+                    />
+                    {fieldErrors.qualification ? <Text style={styles.inlineErrorText}>{fieldErrors.qualification}</Text> : null}
+
+                    <Text style={[styles.label, { color: themeColors.text }]}>
+                      {pickLang(language, 'अनुभव (वर्ष)', 'Experience (Years)', 'Experience (Yrs)')}<Text style={styles.reqStar}> *</Text>
+                    </Text>
+                    <TextInput
+                      style={[styles.input, { backgroundColor: themeColors.inputBg, borderColor: themeColors.inputBorder, color: themeColors.text }, Boolean(fieldErrors.experienceYears) && styles.inputError]}
+                      placeholder="0"
+                      placeholderTextColor={themeColors.textMuted}
+                      keyboardType="numeric"
+                      maxLength={2}
+                      value={experienceYears}
+                      onChangeText={(v) => {
+                        setExperienceYears(v.replace(/\D/g, '').slice(0, 2));
+                        if (fieldErrors.experienceYears) setFieldErrors((p) => ({ ...p, experienceYears: '' }));
+                      }}
+                    />
+                    {fieldErrors.experienceYears ? <Text style={styles.inlineErrorText}>{fieldErrors.experienceYears}</Text> : null}
+
+                    <Text style={[styles.label, { color: themeColors.text }]}>
+                      {pickLang(language, 'किए गए प्रोजेक्ट्स', 'Projects', 'Projects')}
+                    </Text>
+                    <TextInput
+                      style={[styles.input, { backgroundColor: themeColors.inputBg, borderColor: themeColors.inputBorder, color: themeColors.text, minHeight: 84, textAlignVertical: 'top', paddingTop: 10 }]}
+                      multiline
+                      placeholder={pickLang(language, 'मुख्य प्रोजेक्ट / ऑडिट अनुभव लिखें', 'Past assessments, audits, or projects', 'Past projects / audits')}
+                      placeholderTextColor={themeColors.textMuted}
+                      value={projects}
+                      onChangeText={setProjects}
+                    />
+
+                    <Text style={[styles.label, { color: themeColors.text }]}>
+                      {pickLang(language, 'रिज्यूमे (PDF / फोटो)', 'Resume (PDF / Photo)', 'Resume (PDF / Photo)')}
+                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <TouchableOpacity
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: themeColors.surface, borderWidth: 1, borderColor: themeColors.trustBlue, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, minHeight: 42 }}
+                        onPress={() => void handlePickAssessorDoc('resume')}
+                        disabled={isUploading}
+                      >
+                        <Ionicons name="document-text-outline" size={16} color={themeColors.trustBlue} />
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: themeColors.trustBlue }}>
+                          {resumeUrl ? pickLang(language, '✓ रिज्यूमे बदलें', '✓ Change Resume', '✓ Change CV') : pickLang(language, 'रिज्यूमे अपलोड', 'Upload Resume', 'Upload CV')}
+                        </Text>
+                      </TouchableOpacity>
+                      {Boolean(resumeUrl) && (
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: themeColors.verified }} numberOfLines={1}>
+                          ✓ {resumeFileName || 'Resume'}
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+                ) : partnerType === 'CONTRACTOR' ? (
                   <>
                     {/* Compact Experience + Solo/Team Card */}
                     <View style={[styles.sectionCard, { backgroundColor: themeColors.surfaceAlt, borderColor: themeColors.cardBorder }]}>
@@ -2630,12 +2866,14 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                 {/* Unified Clean Photos Card (Merged old Step 4 + Selfie here!) */}
                 <View style={[styles.sectionCard, { backgroundColor: themeColors.surfaceAlt, borderColor: themeColors.cardBorder }]}>
                   <Text style={[styles.sectionCardTitle, { color: themeColors.text }]}>
-                    📷 {pickLang(
-                      language,
-                      partnerType === 'VENDOR' ? 'प्रोफाइल व दुकान की फोटो (ऐच्छिक)' : 'सेल्फी व पिछले काम की फोटो (ऐच्छिक)',
-                      partnerType === 'VENDOR' ? 'Logo & Shop Photos (Optional)' : 'Selfie & Past Work Photos (Optional)',
-                      'Profile Selfie & Kaam Ki Photos (Optional)'
-                    )}
+                    📷 {isAssessorFlow
+                      ? pickLang(language, 'प्रोफाइल फोटो (ऐच्छिक)', 'Profile Photo (Optional)', 'Profile Photo (Optional)')
+                      : pickLang(
+                          language,
+                          partnerType === 'VENDOR' ? 'प्रोफाइल व दुकान की फोटो (ऐच्छिक)' : 'सेल्फी व पिछले काम की फोटो (ऐच्छिक)',
+                          partnerType === 'VENDOR' ? 'Logo & Shop Photos (Optional)' : 'Selfie & Past Work Photos (Optional)',
+                          'Profile Selfie & Kaam Ki Photos (Optional)'
+                        )}
                   </Text>
 
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
@@ -2658,54 +2896,58 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                       <Ionicons name="person-circle-outline" size={18} color={themeColors.trustBlue} />
                       <Text style={{ fontSize: 12, fontWeight: '800', color: themeColors.trustBlue }}>
                         {avatarUrl
-                          ? pickLang(language, '✓ सेल्फी बदलें', '✓ Change Selfie', '✓ Selfie Badlein')
-                          : pickLang(language, 'प्रोफाइल सेल्फी', 'Add Selfie / Logo', 'Profile Selfie')}
+                          ? pickLang(language, '✓ फोटो बदलें', '✓ Change Photo', '✓ Photo Badlein')
+                          : pickLang(language, 'प्रोफाइल फोटो', 'Add Photo', 'Profile Photo')}
                       </Text>
                     </TouchableOpacity>
 
-                    <TouchableOpacity
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 6,
-                        backgroundColor: themeColors.surface,
-                        borderWidth: 1,
-                        borderColor: themeColors.verified,
-                        paddingHorizontal: 12,
-                        paddingVertical: 10,
-                        borderRadius: 10,
-                        minHeight: 42,
-                      }}
-                      onPress={() => handlePickImage('work', false)}
-                      disabled={isUploading}
-                    >
-                      <Ionicons name="images-outline" size={16} color={themeColors.verified} />
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: themeColors.verified }}>
-                        {pickLang(language, 'काम की फोटो (गैलरी)', 'Work Photo (Gallery)', 'Work Photo (Gallery)')}
-                      </Text>
-                    </TouchableOpacity>
+                    {!isAssessorFlow && (
+                      <>
+                        <TouchableOpacity
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 6,
+                            backgroundColor: themeColors.surface,
+                            borderWidth: 1,
+                            borderColor: themeColors.verified,
+                            paddingHorizontal: 12,
+                            paddingVertical: 10,
+                            borderRadius: 10,
+                            minHeight: 42,
+                          }}
+                          onPress={() => handlePickImage('work', false)}
+                          disabled={isUploading}
+                        >
+                          <Ionicons name="images-outline" size={16} color={themeColors.verified} />
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: themeColors.verified }}>
+                            {pickLang(language, 'काम की फोटो (गैलरी)', 'Work Photo (Gallery)', 'Work Photo (Gallery)')}
+                          </Text>
+                        </TouchableOpacity>
 
-                    <TouchableOpacity
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 5,
-                        backgroundColor: themeColors.surface,
-                        borderWidth: 1,
-                        borderColor: themeColors.cardBorder,
-                        paddingHorizontal: 10,
-                        paddingVertical: 10,
-                        borderRadius: 10,
-                        minHeight: 42,
-                      }}
-                      onPress={() => handlePickImage('work', true)}
-                      disabled={isUploading}
-                    >
-                      <Ionicons name="camera-outline" size={16} color={themeColors.text} />
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: themeColors.text }}>
-                        {pickLang(language, 'कैमरा', 'Camera', 'Camera')}
-                      </Text>
-                    </TouchableOpacity>
+                        <TouchableOpacity
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 5,
+                            backgroundColor: themeColors.surface,
+                            borderWidth: 1,
+                            borderColor: themeColors.cardBorder,
+                            paddingHorizontal: 10,
+                            paddingVertical: 10,
+                            borderRadius: 10,
+                            minHeight: 42,
+                          }}
+                          onPress={() => handlePickImage('work', true)}
+                          disabled={isUploading}
+                        >
+                          <Ionicons name="camera-outline" size={16} color={themeColors.text} />
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: themeColors.text }}>
+                            {pickLang(language, 'कैमरा', 'Camera', 'Camera')}
+                          </Text>
+                        </TouchableOpacity>
+                      </>
+                    )}
                   </View>
 
                   {isUploading && (
@@ -2785,31 +3027,32 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                         />
                         {fieldErrors.aadhaarNumber ? <Text style={styles.inlineErrorText}>{fieldErrors.aadhaarNumber}</Text> : null}
 
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, flexWrap: 'wrap' }}>
                           <TouchableOpacity
                             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: themeColors.surface, borderWidth: 1, borderColor: themeColors.trustBlue, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}
-                            onPress={() => handlePickImage('aadhaar')}
+                            onPress={() => (isAssessorFlow ? void handlePickAssessorDoc('aadhaar') : handlePickImage('aadhaar'))}
+                            disabled={isUploading}
                           >
-                            <Ionicons name="camera" size={16} color={themeColors.trustBlue} />
+                            <Ionicons name="document-outline" size={16} color={themeColors.trustBlue} />
                             <Text style={{ fontSize: 12, fontWeight: '800', color: themeColors.trustBlue }}>
                               {aadhaarPhotoUrl
-                                ? pickLang(language, '✓ आधार फोटो बदलें', '✓ Change ID Photo', '✓ ID Photo Badlein')
-                                : pickLang(language, 'आधार फोटो अपलोड (ऐच्छिक)', 'Upload ID Photo (Optional)', 'ID Photo Upload (Optional)')}
+                                ? pickLang(language, '✓ आधार बदलें', '✓ Change Aadhaar', '✓ Change Aadhaar')
+                                : pickLang(language, 'आधार अपलोड (PDF/फोटो)', 'Upload Aadhaar (PDF/Photo)', 'Upload Aadhaar')}
                             </Text>
                           </TouchableOpacity>
                           {aadhaarPhotoUrl ? (
                             <Text style={{ fontSize: 12, fontWeight: '700', color: themeColors.verified }}>
-                              🔒 {pickLang(language, 'सुरक्षित अपलोड', 'Uploaded', 'Uploaded')}
+                              ✓ {pickLang(language, 'अपलोड हुआ', 'Uploaded', 'Uploaded')}
                             </Text>
                           ) : null}
                         </View>
                       </>
                     )}
 
-                    {kycRules.pan === 'MANDATORY' && (
+                    {(kycRules.pan === 'MANDATORY' || isAssessorFlow) && (
                       <>
                         <Text style={[styles.label, { color: themeColors.text }]}>
-                          {pickLang(language, 'पैन कार्ड नंबर (PAN)', 'PAN Card Number', 'PAN Number')}<Text style={styles.reqStar}> *</Text>
+                          {pickLang(language, 'पैन कार्ड (PAN)', 'PAN Number', 'PAN Number')}<Text style={styles.reqStar}> *</Text>
                         </Text>
                         <TextInput
                           style={[styles.input, { backgroundColor: themeColors.inputBg, borderColor: themeColors.inputBorder, color: themeColors.text }, Boolean(fieldErrors.panNumber) && styles.inputError]}
@@ -2824,7 +3067,55 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                           }}
                         />
                         {fieldErrors.panNumber ? <Text style={styles.inlineErrorText}>{fieldErrors.panNumber}</Text> : null}
+                        {isAssessorFlow && (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, flexWrap: 'wrap' }}>
+                            <TouchableOpacity
+                              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: themeColors.surface, borderWidth: 1, borderColor: themeColors.trustBlue, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}
+                              onPress={() => void handlePickAssessorDoc('pan')}
+                              disabled={isUploading}
+                            >
+                              <Ionicons name="document-outline" size={16} color={themeColors.trustBlue} />
+                              <Text style={{ fontSize: 12, fontWeight: '800', color: themeColors.trustBlue }}>
+                                {panDocUrl
+                                  ? pickLang(language, '✓ PAN बदलें', '✓ Change PAN', '✓ Change PAN')
+                                  : pickLang(language, 'PAN अपलोड (PDF/फोटो)', 'Upload PAN (PDF/Photo)', 'Upload PAN')}
+                              </Text>
+                            </TouchableOpacity>
+                            {panDocUrl ? (
+                              <Text style={{ fontSize: 12, fontWeight: '700', color: themeColors.verified }} numberOfLines={1}>
+                                ✓ {panDocFileName || 'PAN'}
+                              </Text>
+                            ) : null}
+                          </View>
+                        )}
                       </>
+                    )}
+
+                    {isAssessorFlow && (
+                      <View style={{ marginTop: 8 }}>
+                        <Text style={[styles.label, { color: themeColors.text }]}>
+                          {pickLang(language, 'डिग्री / लास्ट ईयर मार्कशीट', 'Degree / Last Year Marksheet', 'Degree / Last Year Marksheet')}
+                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4, flexWrap: 'wrap' }}>
+                          <TouchableOpacity
+                            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: themeColors.surface, borderWidth: 1, borderColor: themeColors.trustBlue, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}
+                            onPress={() => void handlePickAssessorDoc('degree')}
+                            disabled={isUploading}
+                          >
+                            <Ionicons name="school-outline" size={16} color={themeColors.trustBlue} />
+                            <Text style={{ fontSize: 12, fontWeight: '800', color: themeColors.trustBlue }}>
+                              {degreeMarksheetUrl
+                                ? pickLang(language, '✓ मार्कशीट बदलें', '✓ Change Marksheet', '✓ Change Doc')
+                                : pickLang(language, 'डिग्री / मार्कशीट अपलोड', 'Upload Degree / Marksheet', 'Upload Degree / Marksheet')}
+                            </Text>
+                          </TouchableOpacity>
+                          {degreeMarksheetUrl ? (
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: themeColors.verified }} numberOfLines={1}>
+                              ✓ {degreeDocFileName || 'Marksheet'}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
                     )}
 
                     {kycRules.gstin === 'MANDATORY' && (
@@ -2915,7 +3206,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                           </>
                         )}
 
-                        {kycRules.pan !== 'MANDATORY' && (
+                        {kycRules.pan !== 'MANDATORY' && !isAssessorFlow && (
                           <>
                             <Text style={[styles.label, { color: themeColors.text }]}>
                               {pickLang(language, 'पैन कार्ड (PAN - वैकल्पिक):', 'PAN Card (Optional):', 'PAN Card (Optional):')}

@@ -168,6 +168,14 @@ export interface Contractor {
   bankAccount?: string;
   ifscCode?: string;
   upiId?: string;
+  dob?: string;
+  qualification?: string;
+  projects?: string;
+  resumeUrl?: string;
+  panNumber?: string;
+  panDocUrl?: string;
+  aadhaarDocRef?: string;
+  degreeMarksheetUrl?: string;
   userId?: string;
   phone?: string;
   phoneMasked: string;

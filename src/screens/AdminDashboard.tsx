@@ -2392,7 +2392,7 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
                   </View>
 
                   <View style={{ backgroundColor: themeColors.surfaceAlt, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: themeColors.cardBorder, gap: 6 }}>
-                    <Text style={{ fontSize: 12, fontWeight: '900', color: themeColors.text }}>2. चुनी गई सेवाएं व दरें (Services & Rates)</Text>
+                    <Text style={{ fontSize: 12, fontWeight: '900', color: themeColors.text }}>2. चुनी गई सेवाएं व विवरण</Text>
                     <Text style={{ fontSize: 12, color: themeColors.textSecondary, fontWeight: '700' }}>{inspectedKyc.tradeOrShop}</Text>
                     {(servicesArr.length > 0 || subCatsArr.length > 0) && (
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -2403,9 +2403,46 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
                         ))}
                       </View>
                     )}
-                    <Text style={{ fontSize: 12, color: themeColors.textSecondary }}>
-                      दिहाड़ी: {fp.dailyWageRate ? `₹${fp.dailyWageRate}` : '—'} • हेल्पर: {fp.helperRate ? `₹${fp.helperRate}` : '—'} • ठेका: {fp.contractUnitRate ? `₹${fp.contractUnitRate} (${fp.unitLabel || ''})` : '—'}
-                    </Text>
+                    {Boolean(fp.dob || fp.qualification || fp.projects || fp.resumeUrl || fp.degreeMarksheetUrl || fp.panDocUrl) ? (
+                      <View style={{ backgroundColor: '#EFF6FF', borderRadius: 8, padding: 8, gap: 3 }}>
+                        <Text style={{ fontSize: 12, fontWeight: '900', color: '#1D4ED8' }}>Assessor Profile</Text>
+                        {Boolean(fp.dob) && <Text style={{ fontSize: 12, color: themeColors.textSecondary }}>DOB: {fp.dob}</Text>}
+                        {Boolean(fp.qualification) && <Text style={{ fontSize: 12, color: themeColors.textSecondary }}>Qualification: {fp.qualification}</Text>}
+                        <Text style={{ fontSize: 12, color: themeColors.textSecondary }}>Experience: {fp.experienceYears || 0} yrs</Text>
+                        {Boolean(fp.projects) && <Text style={{ fontSize: 12, color: themeColors.textSecondary }}>Projects: {fp.projects}</Text>}
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                          {([
+                            { key: 'resume' as const, label: 'Resume', ref: fp.resumeUrl },
+                            { key: 'pan' as const, label: 'PAN Doc', ref: fp.panDocUrl },
+                            { key: 'aadhaar' as const, label: 'Aadhaar Doc', ref: fp.aadhaarDocRef || inspectedKyc.docFilePath },
+                            { key: 'degree' as const, label: 'Degree / Marksheet', ref: fp.degreeMarksheetUrl },
+                          ]).filter((d) => Boolean(d.ref)).map((d) => (
+                            <TouchableOpacity
+                              key={d.key}
+                              style={{ backgroundColor: '#1D4ED8', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 }}
+                              onPress={async () => {
+                                const url = await ApiService.getAdminKycDocumentDataUrl(inspectedKyc.id, d.key);
+                                if (!url) {
+                                  showAppAlert('त्रुटि', `${d.label} फाइल लोड नहीं हो सकी (अस्थायी सर्वर स्टोरेज या अनुपलब्ध)।`);
+                                  return;
+                                }
+                                if (typeof window !== 'undefined' && url.startsWith('data:application/pdf')) {
+                                  window.open(url, '_blank');
+                                } else {
+                                  setKycDocViewer({ title: `${inspectedKyc.name} — ${d.label}`, url });
+                                }
+                              }}
+                            >
+                              <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>View {d.label}</Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      </View>
+                    ) : (
+                      <Text style={{ fontSize: 12, color: themeColors.textSecondary }}>
+                        दिहाड़ी: {fp.dailyWageRate ? `₹${fp.dailyWageRate}` : '—'} • हेल्पर: {fp.helperRate ? `₹${fp.helperRate}` : '—'} • ठेका: {fp.contractUnitRate ? `₹${fp.contractUnitRate} (${fp.unitLabel || ''})` : '—'}
+                      </Text>
+                    )}
                     {fp.minProjectBudget > 0 && (
                       <Text style={{ fontSize: 12, color: themeColors.textSecondary }}>न्यूनतम प्रोजेक्ट बजट: ₹{Number(fp.minProjectBudget).toLocaleString('en-IN')}</Text>
                     )}

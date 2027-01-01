@@ -149,6 +149,11 @@ function validateContractorTradeRates(category, payload = {}, strictValidation =
     return { ok: true };
   }
 
+  // Assessor / Field Audit profile uses qualification, experience, projects & documents — no Rate Card required
+  if (category === 'audit_assessment') {
+    return { ok: true };
+  }
+
   // Strict mandatory enforcement for all 15 trades when submitted via full registration flow
   if (category === 'carpenter' && primaryMode === 'carpenter_material_pct' && !(Number(spec.materialBillPercent) > 0)) {
     return { ok: false, error: 'बढ़ई द्वारा "मटेरियल बिल का %" चुनने पर % दर दर्ज करना अनिवार्य है।' };

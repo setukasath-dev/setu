@@ -449,6 +449,65 @@ test('7. Public /api/health hides DB hostname and REQUIRE_OTP_FOR_PARTNER_REGIST
     assert.ok(!elecFeed.data.some((j) => j.id === offSup.id), 'Electrician must NOT see Cement Supplier job');
     assert.ok(supFeed.data.some((j) => j.id === offSup.id), 'Cement Supplier MUST see Official cement job');
     assert.ok(!supFeed.data.some((j) => j.id === offPlum.id), 'Cement Supplier must NOT see Plumber job');
+
+    // Assessor-only registration (NO rate card, strictValidation=true, saves dob/qualification/projects/resume/pan/degree)
+    const assessorReg = await fetch(`${base}/api/partners/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-idempotency-key': 'idem_assessor_only_1' },
+      body: JSON.stringify({
+        name: 'Test Assessor',
+        role: 'CONTRACTOR',
+        partnerTier: 'SKILLED_WORKER',
+        category: 'audit_assessment',
+        subCategory: 'Freelance Assessor',
+        phone: '9876588888',
+        email: 'assessor@test.local',
+        dob: '15/08/1996',
+        qualification: 'B.Tech Civil',
+        experienceYears: 4,
+        projects: 'PMKVY Center Audit 2025, QCI Assessment',
+        resumeUrl: 'setu_resume_demo.pdf',
+        panDocUrl: 'setu_pan_demo.pdf',
+        aadhaarDocRef: 'setu_aadhaar_demo.jpg',
+        degreeMarksheetUrl: 'setu_degree_demo.pdf',
+        panNumber: 'ABCDE1234F',
+        aadhaarNumber: '234567890124',
+        city: 'Bhopal',
+        locality: 'MP Nagar',
+        strictValidation: true,
+        dailyWageRate: null,
+        contractUnitRate: null,
+      }),
+    });
+    const assessorJson = await assessorReg.json();
+    assert.equal(assessorReg.status, 200, `Assessor registration must succeed without any rate card (got ${assessorReg.status}: ${JSON.stringify(assessorJson)})`);
+    assert.equal(assessorJson.contractor?.dob, '15/08/1996');
+    assert.equal(assessorJson.contractor?.qualification, 'B.Tech Civil');
+    assert.equal(assessorJson.contractor?.resumeUrl, 'setu_resume_demo.pdf');
+    assert.equal(assessorJson.contractor?.panDocUrl, 'setu_pan_demo.pdf');
+    assert.equal(assessorJson.contractor?.degreeMarksheetUrl, 'setu_degree_demo.pdf');
+    assert.equal(assessorJson.contractor?.quickServiceEnabled, false);
+
+    // Non-assessor trade with strictValidation=true and no rate MUST still be rejected on missing rate
+    const nonAssessorNoRate = await fetch(`${base}/api/partners/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-idempotency-key': 'idem_plumber_norate_1' },
+      body: JSON.stringify({
+        name: 'No Rate Plumber',
+        role: 'CONTRACTOR',
+        partnerTier: 'SKILLED_WORKER',
+        category: 'plumber',
+        phone: '9876577777',
+        aadhaarNumber: '234567890124',
+        city: 'Bhopal',
+        strictValidation: true,
+        dailyWageRate: null,
+        contractUnitRate: null,
+      }),
+    });
+    const nonAssessorJson = await nonAssessorNoRate.json();
+    assert.equal(nonAssessorNoRate.status, 400, 'Non-assessor trades MUST still require rate card');
+    assert.match(String(nonAssessorJson.error || ''), /दर|rate/i, `expected rate error, got: ${JSON.stringify(nonAssessorJson)}`);
   } finally {
     await new Promise((r) => server.close(r));
     fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -22,7 +22,7 @@ import { showAppAlert, showAppToast } from '../utils/appAlert';
 import { useResponsive } from '../hooks/useResponsive';
 import { useTheme } from '../theme/ThemeContext';
 import { getTradeRateProfile } from '../data/tradeRateConfig';
-import { pickImageFromGallery, capturePhotoFromCamera, pickVideoFromGallery } from '../utils/mediaPicker';
+import { pickImageFromGallery, capturePhotoFromCamera, pickVideoFromGallery, pickDocumentFile } from '../utils/mediaPicker';
 import { detectLiveGpsLocation } from '../utils/liveLocation';
 import { RATE_UNIT_CATALOG, computeLocalUnitConversions } from '../../shared/rateUnits';
 import { PartnerChatModal } from '../components/PartnerChatModal';
@@ -107,6 +107,13 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
       : ''
   );
   const [primaryRateType, setPrimaryRateType] = useState(contractor.primaryRateType);
+  const [editDob, setEditDob] = useState((contractor as any).dob || '');
+  const [editQualification, setEditQualification] = useState((contractor as any).qualification || '');
+  const [editProjects, setEditProjects] = useState((contractor as any).projects || '');
+  const [editResumeUrl, setEditResumeUrl] = useState((contractor as any).resumeUrl || '');
+  const [editPanDocUrl, setEditPanDocUrl] = useState((contractor as any).panDocUrl || '');
+  const [editDegreeMarksheetUrl, setEditDegreeMarksheetUrl] = useState((contractor as any).degreeMarksheetUrl || '');
+  const [isUploadingAssessorDoc, setIsUploadingAssessorDoc] = useState(false);
   const [syncedContractorId, setSyncedContractorId] = useState(contractor.id);
 
   if (syncedContractorId !== contractor.id) {
@@ -134,6 +141,12 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
     setHelperRate(contractor.helperRate !== null && contractor.helperRate !== undefined ? contractor.helperRate.toString() : '');
     setThekaRate(contractor.contractUnitRate !== null && contractor.contractUnitRate !== undefined ? contractor.contractUnitRate.toString() : '');
     setPrimaryRateType(contractor.primaryRateType);
+    setEditDob((contractor as any).dob || '');
+    setEditQualification((contractor as any).qualification || '');
+    setEditProjects((contractor as any).projects || '');
+    setEditResumeUrl((contractor as any).resumeUrl || '');
+    setEditPanDocUrl((contractor as any).panDocUrl || '');
+    setEditDegreeMarksheetUrl((contractor as any).degreeMarksheetUrl || '');
   }
   const [isAvailable, setIsAvailable] = useState(contractor.available);
   const [isEditingRate, setIsEditingRate] = useState(false);
@@ -297,6 +310,31 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
     }
   };
 
+  const handleUploadAssessorDoc = async (docType: 'resume' | 'pan' | 'degree') => {
+    setIsUploadingAssessorDoc(true);
+    try {
+      const picked = await pickDocumentFile();
+      if (!picked || !picked.base64) {
+        setIsUploadingAssessorDoc(false);
+        return;
+      }
+      const res = await ApiService.uploadFile(picked.base64, picked.name || `${docType}.pdf`, 'kyc', true);
+      setIsUploadingAssessorDoc(false);
+      if (res?.success) {
+        const ref = res.privateRef || res.filename;
+        if (docType === 'resume') setEditResumeUrl(ref);
+        else if (docType === 'pan') setEditPanDocUrl(ref);
+        else setEditDegreeMarksheetUrl(ref);
+        showAppToast('✓ Uploaded', picked.name, 'success');
+      } else {
+        showAppAlert('Error', res?.error || 'Upload failed');
+      }
+    } catch (e: any) {
+      setIsUploadingAssessorDoc(false);
+      showAppAlert('Error', e?.message || 'Upload failed');
+    }
+  };
+
   const handleSaveProfileInfo = async () => {
     if (editName.trim().length < 2) {
       showAppAlert('अनिवार्य जानकारी (*)', 'कृपया अपना वैध नाम (कम से कम 2 अक्षर) दर्ज करें।');
@@ -327,6 +365,16 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
       bankAccount: editBankAcc.trim(),
       ifscCode: editIfsc.trim().toUpperCase(),
       upiId: editUpi.trim(),
+      ...(isAssessor
+        ? {
+            dob: editDob.trim(),
+            qualification: editQualification.trim(),
+            projects: editProjects.trim(),
+            resumeUrl: editResumeUrl,
+            panDocUrl: editPanDocUrl,
+            degreeMarksheetUrl: editDegreeMarksheetUrl,
+          }
+        : {}),
     };
 
     const res = await ApiService.updateContractorProfile(contractor.id, updates);
@@ -355,6 +403,7 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
   };
 
   const handleSaveRates = async () => {
+    if (isAssessor) return;
     for (const f of tradeProfile.contractorFields) {
       const isMandatory =
         Boolean(f.alwaysMandatory) ||
@@ -617,6 +666,13 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
       ['GIVER', 'BOTH'].includes(String((contractor as any).roleMode || currentUser?.roleMode || '').toUpperCase()) ||
       String(currentUser?.role || '').toUpperCase() === 'ADMIN'
   );
+  const isAssessor =
+    !isTurnkeyPartner &&
+    (String(contractor.category || '').toLowerCase() === 'audit_assessment' ||
+      String(contractor.mainCategory || '').toLowerCase().includes('audit_assessment') ||
+      String(contractor.subCategory || '').toLowerCase().includes('assessor') ||
+      String(contractor.specialtyHindi || '').toLowerCase().includes('assessor') ||
+      String(contractor.specialtyHindi || '').includes('असेसर'));
   const matchedJobs = openJobs.filter(
     (j) => doesJobMatchPartnerTags(j, contractor, 'CONTRACTOR') || doesJobMatchSpecialist(j, contractor)
   );
@@ -657,109 +713,81 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
             gap: 4,
           }}
         >
-          <Text style={{ fontSize: 14, fontWeight: '900', color: modStatus === 'SUSPENDED' ? '#991B1B' : '#92400E' }}>
+          <Text style={{ fontSize: 13, fontWeight: '900', color: modStatus === 'SUSPENDED' ? '#991B1B' : '#92400E' }}>
             {modStatus === 'SUSPENDED'
-              ? tr('⚠️ आपकी प्रोफाइल एडमिन समीक्षा में रोकी गई है', '⚠️ Profile Suspended / Needs Correction', '⚠️ Profile Review Me Roki Gayi Hai')
-              : tr('⏳ एडमिन अनुमोदन प्रतीक्षित (Pending Admin Approval)', '⏳ Pending Admin Approval', '⏳ Admin Approval Pending Hai')}
+              ? tr('⚠️ प्रोफाइल रोकी गई', '⚠️ Profile Paused', '⚠️ Profile Paused')
+              : tr('⏳ KYC लंबित', '⏳ KYC Pending', '⏳ KYC Pending')}
           </Text>
-          <Text style={{ fontSize: 12, color: modStatus === 'SUSPENDED' ? '#7F1D1D' : '#78350F', lineHeight: 17 }}>
-            {tr(
-              'जब तक एडमिन आपके KYC दस्तावेज़ व प्रोफाइल को सत्यापित (Approve) नहीं करते, आपकी प्रोफाइल ग्राहकों की खोज में लाइव नहीं दिखेगी। तब तक आप अपनी फोटो, वीडियो और दरें तैयार कर सकते हैं।',
-              'Your profile stays hidden from customers until Super Admin verifies your KYC & approves your account. Meanwhile you can update your rates, photos, and videos.',
-              'Jab tak Admin aapka KYC verify karke Approve nahi karte, profile customers ko nahi dikhegi. Tab tak aap rates aur work photos/videos set kar sakte hain.'
-            )}
+          <Text style={{ fontSize: 12, color: modStatus === 'SUSPENDED' ? '#7F1D1D' : '#78350F' }}>
+            {tr('स्वीकृति के बाद प्रोफाइल लाइव होगी', 'Hidden until approved', 'Approval ke baad live')}
           </Text>
         </View>
       )}
 
-      {/* Role-Specific Hub Banner: Exclusively gives Turnkey Companies the Job + Custom Form Builder */}
+      {/* Role-Specific Hub Banner (Compact) */}
       {(() => {
         const rm = String((contractor as any).roleMode || currentUser?.roleMode || '').toUpperCase();
         const legal = (contractor as any).legalEntityType || currentUser?.legalEntityType || '';
-        const ind = (contractor as any).industry || currentUser?.industry || '';
         if (!isTurnkeyPartner && !rm && !legal) return null;
-        const rmLabel = isTurnkeyPartner
-          ? tr(
-              '🏢 टर्नकी कंपनी डैशबोर्ड — वैकेंसी व कस्टम फॉर्म बिल्डर',
-              '🏢 Turnkey Company Hub — Vacancy & Custom Form Builder',
-              '🏢 Turnkey Company Hub — Job & Form Builder'
-            )
-          : tr(
-              '🛠️ कुशल कारीगर / विशेषज्ञ डैशबोर्ड',
-              '🛠️ Skilled Pro / Specialist Hub',
-              '🛠️ Skilled Karigar Hub'
-            );
         return (
           <View
             style={{
               backgroundColor: isTurnkeyPartner ? '#EEF2FF' : '#ECFEFF',
-              borderWidth: 1.5,
+              borderWidth: 1,
               borderColor: isTurnkeyPartner ? '#818CF8' : '#A5F3FC',
-              borderRadius: 14,
-              padding: 13,
+              borderRadius: 12,
+              padding: 12,
               marginBottom: 12,
               flexDirection: 'row',
               justifyContent: 'space-between',
               alignItems: 'center',
               flexWrap: 'wrap',
-              gap: 10,
+              gap: 8,
             }}
           >
-            <View style={{ flex: 1, minWidth: 220 }}>
-              <Text style={{ fontSize: 13, fontWeight: '900', color: '#0F172A' }}>
-                {rmLabel}
-              </Text>
-              <Text style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
-                {isTurnkeyPartner
-                  ? tr(
-                      `श्रेणी: ${contractor.subCategory || contractor.specialtyHindi || ind || 'टर्नकी प्रोजेक्ट'} • अपनी श्रेणी में जॉब निकालें व कस्टम आवेदन फॉर्म बनाएं।`,
-                      `Domain: ${contractor.subCategory || ind || 'Turnkey Company'} • Post category vacancies & screen applicants cleanly.`,
-                      `Category: ${contractor.subCategory || ind || 'Turnkey'} • Vacancy aur custom form yahan se banayein.`
-                    )
-                  : [legal, ind].filter(Boolean).join(' • ') ||
-                    tr(
-                      'टर्नकी कंपनियों की खुली वैकेंसी में सीधे आवेदन करें व ग्राहक बुकिंग संभालें।',
-                      'Apply directly to Turnkey Company vacancies or manage customer bookings.',
-                      'Turnkey companies ki jobs me apply karein ya customer bookings dekhein.'
-                    )}
-              </Text>
-            </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+            <Text style={{ fontSize: 13, fontWeight: '900', color: '#0F172A' }}>
+              {isTurnkeyPartner
+                ? tr('🏢 टर्नकी हब', '🏢 Turnkey Hub', '🏢 Turnkey Hub')
+                : isAssessor
+                ? tr('🎓 असेसर हब', '🎓 Assessor Hub', '🎓 Assessor Hub')
+                : tr('🛠️ पार्टनर हब', '🛠️ Partner Hub', '🛠️ Partner Hub')}
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {isTurnkeyPartner && (
                 <>
                   <TouchableOpacity
-                    style={{ backgroundColor: '#4338CA', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}
+                    style={{ backgroundColor: '#4338CA', paddingHorizontal: 11, paddingVertical: 7, borderRadius: 8 }}
                     onPress={() => {
                       setJobBidsPortalTab('CREATE');
                       setShowJobBidsPortal(true);
                     }}
                   >
                     <Text style={{ fontSize: 12, fontWeight: '900', color: '#FFFFFF' }}>
-                      📝 + {tr('नई जॉब / वैकेंसी + फॉर्म बनाएं', 'Post Job / Vacancy + Form', 'Post Job + Custom Form')}
+                      + {tr('नई जॉब', 'Post Job', 'Post Job')}
                     </Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={{ backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#4338CA', paddingHorizontal: 11, paddingVertical: 8, borderRadius: 8 }}
+                    style={{ backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#4338CA', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8 }}
                     onPress={() => {
                       setJobBidsPortalTab('MY_POSTS');
                       setShowJobBidsPortal(true);
                     }}
                   >
                     <Text style={{ fontSize: 12, fontWeight: '800', color: '#4338CA' }}>
-                      📋 {tr('मेरे पोस्ट व आवेदन', 'My Posts & Applicants', 'My Posts & Applicants')}
+                      {tr('मेरी पोस्ट', 'My Posts', 'My Posts')}
                     </Text>
                   </TouchableOpacity>
                 </>
               )}
               <TouchableOpacity
-                style={{ backgroundColor: '#0F172A', paddingHorizontal: 11, paddingVertical: 8, borderRadius: 8 }}
+                style={{ backgroundColor: '#0F172A', paddingHorizontal: 11, paddingVertical: 7, borderRadius: 8 }}
                 onPress={() => {
                   setJobBidsPortalTab('OPEN_JOBS');
                   setShowJobBidsPortal(true);
                 }}
               >
                 <Text style={{ fontSize: 12, fontWeight: '800', color: '#FACC15' }}>
-                  💼 {isTurnkeyPartner ? tr('ओपन कॉन्ट्रैक्ट देखें', 'Browse Contracts / Bids', 'Open Jobs / Bids') : tr('कंपनी जॉब्स में आवेदन करें', 'Apply to Company Jobs', 'Company Jobs Me Apply Karein')}
+                  💼 {tr('जॉब्स', 'Jobs', 'Jobs')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -767,47 +795,30 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
         );
       })()}
 
-      {/* Dedicated Skill/Tag Cross-Match Hub: Turnkey sees Matched Specialists; Karigar/Specialist sees Matched SETU Jobs */}
+      {/* Skill/Tag Match Card (Compact) */}
       {isTurnkeyPartner ? (
         <View
           style={{
             backgroundColor: themeColors.surface,
             borderWidth: 1.5,
             borderColor: '#4F46E5',
-            borderRadius: 14,
-            padding: 13,
+            borderRadius: 12,
+            padding: 12,
             marginBottom: 12,
             gap: 8,
           }}
         >
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-            <Text style={{ fontSize: 14, fontWeight: '900', color: themeColors.text }}>
-              🎯 {tr(
-                `आपके प्रोजेक्ट क्षेत्र के मैचिंग विशेषज्ञ / कारीगर (${matchedSpecialists.length})`,
-                `Matched Specialists & Karigars for Your Domain (${matchedSpecialists.length})`,
-                `Aapke Kaam Ke Matched Specialists (${matchedSpecialists.length})`
-              )}
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+            <Text style={{ fontSize: 13, fontWeight: '900', color: themeColors.text }}>
+              🎯 {tr(`मैचिंग टीम (${matchedSpecialists.length})`, `Matched Pros (${matchedSpecialists.length})`, `Matched Pros (${matchedSpecialists.length})`)}
             </Text>
-            <View style={{ backgroundColor: '#EEF2FF', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
-              <Text style={{ fontSize: 12, fontWeight: '800', color: '#4338CA' }}>
-                {tr('स्किल व टैग से ऑटो-मैच', 'Auto Skill & Tag Match', 'Skill & Tag Match')}
-              </Text>
+            <View style={{ backgroundColor: '#EEF2FF', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 }}>
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#4338CA' }}>{tr('ऑटो-मैच', 'Auto', 'Auto')}</Text>
             </View>
           </View>
-          <Text style={{ fontSize: 12, color: themeColors.textMuted }}>
-            {tr(
-              'आपकी कंपनी की श्रेणी (जैसे ऑडिट, निर्माण, सोलर या डिजिटल) से मेल खाने वाले सत्यापित विशेषज्ञ यहाँ तुरंत दिखते हैं।',
-              'Verified specialists whose skills & tags match your Turnkey company domain appear here automatically.',
-              'Aapki category aur tags se match karne wale verified specialists yahan dikhte hain.'
-            )}
-          </Text>
           {matchedSpecialists.length === 0 ? (
-            <Text style={{ fontSize: 12, fontWeight: '700', color: '#4338CA' }}>
-              {tr(
-                'अभी इस क्षेत्र में कोई अतिरिक्त कारीगर सूचीबद्ध नहीं है — आप ऊपर "+ नई जॉब / वैकेंसी" निकालकर विशेषज्ञों को आमंत्रित कर सकते हैं।',
-                'No standalone specialists matched yet — use "+ Post Job / Vacancy + Form" above to hire specialists in your domain.',
-                'Upar "+ Post Job + Form" se vacancy banakar specialists ko aamantrit karein.'
-              )}
+            <Text style={{ fontSize: 12, color: themeColors.textMuted }}>
+              {tr('अभी कोई मैच नहीं', 'No matches yet', 'Abhi koi match nahi')}
             </Text>
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
@@ -815,11 +826,11 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
                 <View
                   key={sp.id}
                   style={{
-                    width: 210,
+                    width: 200,
                     backgroundColor: themeColors.surfaceAlt,
                     borderWidth: 1,
                     borderColor: themeColors.cardBorder,
-                    borderRadius: 12,
+                    borderRadius: 10,
                     padding: 10,
                     gap: 4,
                   }}
@@ -831,27 +842,16 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
                     {sp.specialtyHindi || sp.subCategory || sp.category}
                   </Text>
                   <Text style={{ fontSize: 12, color: themeColors.textMuted }} numberOfLines={1}>
-                    📍 {sp.locality || sp.city} • {sp.experienceYears || 2}+ {tr('साल', 'yrs', 'yrs')}
+                    📍 {sp.locality || sp.city}
                   </Text>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                    <Text style={{ fontSize: 12, fontWeight: '900', color: themeColors.verified }}>
-                      {sp.dailyWageRate && sp.dailyWageRate > 0
-                        ? `₹${sp.dailyWageRate}/दिन`
-                        : sp.contractUnitRate && sp.contractUnitRate > 0
-                        ? `₹${sp.contractUnitRate}`
-                        : sp.rateRangeHi || tr('दर चर्चा पर', 'Rate on Call', 'Rate on Call')}
-                    </Text>
-                    {Boolean(sp.phone) && (
-                      <TouchableOpacity
-                        style={{ backgroundColor: '#16A34A', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 }}
-                        onPress={() => void Linking.openURL(`tel:${sp.phone}`)}
-                      >
-                        <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>
-                          📞 {tr('संपर्क', 'Call', 'Call')}
-                        </Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
+                  {Boolean(sp.phone) && (
+                    <TouchableOpacity
+                      style={{ backgroundColor: '#16A34A', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, alignSelf: 'flex-start', marginTop: 4 }}
+                      onPress={() => void Linking.openURL(`tel:${sp.phone}`)}
+                    >
+                      <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>📞 Call</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               ))}
             </ScrollView>
@@ -863,62 +863,44 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
             backgroundColor: themeColors.surface,
             borderWidth: 1.5,
             borderColor: '#7C3AED',
-            borderRadius: 14,
-            padding: 13,
+            borderRadius: 12,
+            padding: 12,
             marginBottom: 12,
             gap: 8,
           }}
         >
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
             <Text style={{ fontSize: 14, fontWeight: '900', color: themeColors.text }}>
-              💼 {tr(
-                'कंपनी नौकरियाँ व काम (SETU Jobs — आपके कौशल अनुसार)',
-                'Company Vacancies & Work (Matched to Your Skills)',
-                'Company Jobs & Work (Skill Matched)'
-              )}
+              💼 {tr('जॉब्स', 'Jobs', 'Jobs')}
             </Text>
             <View style={{ backgroundColor: matchedJobs.length > 0 ? '#DCFCE7' : '#F3E8FF', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 }}>
               <Text style={{ fontSize: 12, fontWeight: '900', color: matchedJobs.length > 0 ? '#15803D' : '#6D28D9' }}>
-                🎯 {matchedJobs.length} {tr('मैचिंग जॉब्स लाइव', 'Matched Jobs', 'Matched Jobs')}
+                {matchedJobs.length} {tr('मैच', 'Matched', 'Matched')}
               </Text>
             </View>
           </View>
-          <Text style={{ fontSize: 12, color: themeColors.textMuted, lineHeight: 17 }}>
-            {tr(
-              'बड़ी कंपनियाँ व टर्नकी ठेकेदार आपकी स्किल (जैसे ऑडिट, बिजली, पलंबर, निर्माण, IT या इवेंट) के अनुसार सीधे भर्ती निकालते हैं। आवेदन बहुत आसान है — नीचे बटन दबाएँ और अपनी दर भेजें।',
-              'Verified Turnkey Companies post open vacancies tailored to your trade & tags. Tap below to inspect matched roles and apply directly.',
-              'Turnkey companies aapki skill aur tags ke hisab se vacancies nikalti hain. Niche tap karke seedhe apply karein.'
-            )}
-          </Text>
           <TouchableOpacity
-            style={{ backgroundColor: '#7C3AED', paddingVertical: 11, paddingHorizontal: 14, borderRadius: 10, alignItems: 'center' }}
+            style={{ backgroundColor: '#7C3AED', paddingVertical: 10, paddingHorizontal: 14, borderRadius: 10, alignItems: 'center' }}
             onPress={() => {
               setJobBidsPortalTab('OPEN_JOBS');
               setShowJobBidsPortal(true);
             }}
           >
             <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '900' }}>
-              💼 {tr(
-                `मैचिंग जॉब्स देखें व आवेदन करें (${matchedJobs.length || openJobs.length}) →`,
-                `Browse & Apply to Matched Jobs (${matchedJobs.length || openJobs.length}) →`,
-                `Matched Jobs Dekhein & Apply Karein (${matchedJobs.length || openJobs.length}) →`
-              )}
+              {tr(`जॉब्स देखें (${matchedJobs.length || openJobs.length}) →`, `View Jobs (${matchedJobs.length || openJobs.length}) →`, `Jobs Dekhein (${matchedJobs.length || openJobs.length}) →`)}
             </Text>
           </TouchableOpacity>
         </View>
       )}
 
-      {/* Dedicated Karigar Live Nearby Quick Service Alerts (Alert Crimson #DC2626 ONLY for 15-min urgent leads) */}
+      {/* Quick Leads Card (Hidden for Assessor — Assessors do not take 15m emergency repair visits) */}
+      {!isAssessor && (
       <View style={[styles.sectionContainer, { marginBottom: 12, borderWidth: 1.5, borderColor: '#DC2626', backgroundColor: themeColors.surface }]}>
         <View style={styles.sectionHeaderRow}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-            <Ionicons name="flash" size={18} color="#DC2626" />
+            <Ionicons name="flash" size={16} color="#DC2626" />
             <Text style={[styles.sectionTitle, { color: themeColors.text }]}>
-              {tr(
-                `⚡ पास की क्विक सर्विस अलर्ट (${nearbyQuickLeads.length})`,
-                `⚡ Urgent 15m Quick Leads (${nearbyQuickLeads.length})`,
-                `⚡ Urgent 15m Quick Alerts (${nearbyQuickLeads.length})`
-              )}
+              {tr(`क्विक लीड्स (${nearbyQuickLeads.length})`, `Quick Leads (${nearbyQuickLeads.length})`, `Quick Leads (${nearbyQuickLeads.length})`)}
             </Text>
           </View>
           <View style={{ flexDirection: 'row', gap: 6 }}>
@@ -926,13 +908,13 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
               onPress={() => {
                 const next = !isSoundMuted();
                 setSoundMuted(next);
-                showAppToast(next ? '🔕 Sound Muted' : '🔔 Urgent Buzz Active', '', 'info');
+                showAppToast(next ? '🔕 Muted' : '🔔 Active', '', 'info');
               }}
-              style={[styles.addPhotoBtn, { minHeight: 36, justifyContent: 'center' }]}
+              style={[styles.addPhotoBtn, { minHeight: 34, justifyContent: 'center' }]}
             >
               <Text style={styles.addPhotoBtnText}>{isSoundMuted() ? '🔕' : '🔔'}</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => void loadNearbyQuickLeads()} style={[styles.addPhotoBtn, { minHeight: 36, justifyContent: 'center' }]}>
+            <TouchableOpacity onPress={() => void loadNearbyQuickLeads()} style={[styles.addPhotoBtn, { minHeight: 34, justifyContent: 'center' }]}>
               <Text style={styles.addPhotoBtnText}>
                 {loadingNearbyLeads ? '...' : tr('रिफ्रेश', 'Refresh', 'Refresh')}
               </Text>
@@ -941,11 +923,7 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
         </View>
         {nearbyQuickLeads.length === 0 ? (
           <Text style={{ fontSize: 12, color: '#64748B', marginTop: 4 }}>
-            {tr(
-              'आपके क्षेत्र में अभी कोई नई 15-मिनट क्विक सर्विस रिक्वेस्ट प्रतीक्षित नहीं है। उपलब्धता चालू रखें ताकि नया ग्राहक मिलते ही अलर्ट आए।',
-              'No pending 15-min Quick Service requests nearby right now. Keep Quick Mode ON to receive instant pings.',
-              'Abhi aas-pass koi Quick Service request nahi hai. Alert paane ke liye Quick Mode ON rakhein.'
-            )}
+            {tr('कोई अलर्ट नहीं', 'No alerts', 'No alerts')}
           </Text>
         ) : (
           <View style={{ gap: 8, marginTop: 6 }}>
@@ -959,32 +937,27 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
                     <Text style={{ fontSize: 13, fontWeight: '900', color: '#DC2626' }}>₹{lead.grandTotal || 199}</Text>
                   </View>
                   <Text style={{ fontSize: 12, fontWeight: '800', color: '#B91C1C' }}>
-                    ⏱️ {tr(`उत्तर समय शेष: ${ttlSec}s (180s में स्वतः अगले कारीगर को जाएगा)`, `Auto-reassigns in ${ttlSec}s if unaccepted`, `Auto-reassign in ${ttlSec}s`)}
+                    ⏱️ {ttlSec}s
                   </Text>
-                  <Text style={{ fontSize: 12, color: '#334155' }}>📍 {lead.workAddress} • 👤 {lead.customerName || 'ग्राहक'}</Text>
+                  <Text style={{ fontSize: 12, color: '#334155' }}>📍 {lead.workAddress}</Text>
                   <TouchableOpacity
                     style={{ backgroundColor: '#059669', borderRadius: 10, paddingVertical: 9, alignItems: 'center', marginTop: 4 }}
                     onPress={async () => {
                       if (!contractor.verified) {
-                        showAppAlert(
-                          tr('सत्यापन आवश्यक', 'Approval Required', 'Approval Zaroori'),
-                          tr('क्विक सर्विस स्वीकार करने के लिए पहले एडमिन KYC अनुमोदन आवश्यक है।', 'Admin KYC approval is required before accepting live customer leads.', 'Lead accept karne ke liye pehle Admin approval zaroori hai.')
-                        );
+                        showAppAlert(tr('KYC लंबित', 'KYC Pending', 'KYC Pending'), tr('पहले एडमिन अप्रूवल आवश्यक है।', 'Admin approval required first.', 'Pehle Admin approval zaroori hai.'));
                         return;
                       }
                       const r = await ApiService.acceptQuickBooking(lid);
                       if (r?.success) {
-                        showAppToast('✅ काम स्वीकार किया गया!', 'ग्राहक को आपकी सूचना भेज दी गई है।', 'success');
+                        showAppToast('✓ Accepted', '', 'success');
                         void loadNearbyQuickLeads();
                         onRefreshBookings?.();
                       } else {
-                        showAppAlert('त्रुटि', r?.error || 'रिक्वेस्ट स्वीकार नहीं हो सकी।');
+                        showAppAlert('Error', r?.error || 'Failed');
                       }
                     }}
                   >
-                    <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '900' }}>
-                      ✓ {tr('तुरंत स्वीकार करें (Accept Visit)', 'Accept Quick Visit Now', 'Turant Accept Karein')}
-                    </Text>
+                    <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '900' }}>✓ Accept</Text>
                   </TouchableOpacity>
                 </View>
               );
@@ -992,13 +965,14 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
           </View>
         )}
       </View>
+      )}
       {/* Contractor Profile Summary & Live Editor Card */}
       <View style={styles.profileCard}>
         <View style={styles.profileHeader}>
           {contractor.avatar ? (
             <Image
               source={{ uri: contractor.avatar }}
-              style={{ width: 54, height: 54, borderRadius: 27, borderWidth: 2, borderColor: COLORS.primary }}
+              style={{ width: 50, height: 50, borderRadius: 25, borderWidth: 2, borderColor: COLORS.primary }}
             />
           ) : (
             <View style={styles.avatarBox}>
@@ -1007,28 +981,28 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
           )}
           <View style={styles.profileInfo}>
             <View style={styles.titleRow}>
-              <Text style={styles.nameText}>{contractor.name}</Text>
+              <Text style={styles.nameText} numberOfLines={2}>{contractor.name}</Text>
               {contractor.verified && <MaterialIcons name="verified" size={16} color="#0284C7" />}
             </View>
-            <Text style={styles.specialtyText}>{contractor.specialtyHindi}</Text>
+            <Text style={styles.specialtyText} numberOfLines={2}>{contractor.specialtyHindi}</Text>
             <View style={styles.badgeRow}>
               <View style={[styles.proBadge, !contractor.verified && { backgroundColor: '#D97706' }]}>
                 <Ionicons name={contractor.verified ? 'shield-checkmark' : 'time'} size={11} color="#FFFFFF" />
                 <Text style={styles.proBadgeText}>
-                  {contractor.verified ? 'SETU प्रो कारीगर' : 'KYC समीक्षाधीन'}
+                  {contractor.verified ? tr('वेरिफाइड', 'Verified', 'Verified') : tr('KYC लंबित', 'KYC Pending', 'KYC Pending')}
                 </Text>
               </View>
-              <Text style={styles.ratingText}>
-                ⭐ {Number(contractor.rating || 0).toFixed(1)} ({contractor.jobsCompleted || 0} काम पूरे)
+              <Text style={styles.ratingText} numberOfLines={1}>
+                ⭐ {Number(contractor.rating || 0).toFixed(1)} • {contractor.jobsCompleted || 0}
               </Text>
             </View>
           </View>
           <TouchableOpacity
-            style={styles.editBtn}
+            style={[styles.editBtn, { flexShrink: 0, alignSelf: 'flex-start' }]}
             onPress={() => setIsEditingProfile(!isEditingProfile)}
           >
             <Text style={styles.editBtnText}>
-              {isEditingProfile ? 'बंद करें' : 'प्रोफाइल एडिट ✎'}
+              {isEditingProfile ? tr('बंद', 'Close', 'Close') : tr('एडिट ✎', 'Edit ✎', 'Edit ✎')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -1105,22 +1079,39 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
             </View>
             <TextInput placeholderTextColor="#94A3B8" style={[styles.textInput, { marginTop: 6 }]} value={editUpi} onChangeText={setEditUpi} placeholder="UPI ID (जैसे name@okaxis)" autoCapitalize="none" />
 
+            {isAssessor && (
+              <View style={{ marginTop: 8, gap: 6 }}>
+                <Text style={styles.inputLabel}>{tr('DOB (DD/MM/YYYY)', 'DOB (DD/MM/YYYY)', 'DOB')}</Text>
+                <TextInput placeholderTextColor="#94A3B8" style={styles.textInput} value={editDob} onChangeText={setEditDob} placeholder="DD/MM/YYYY" maxLength={10} />
+                <Text style={styles.inputLabel}>{tr('योग्यता (Qualification)', 'Qualification', 'Qualification')}</Text>
+                <TextInput placeholderTextColor="#94A3B8" style={styles.textInput} value={editQualification} onChangeText={setEditQualification} placeholder="B.Tech / MBA / Graduate" />
+                <Text style={styles.inputLabel}>{tr('प्रोजेक्ट्स', 'Projects', 'Projects')}</Text>
+                <TextInput placeholderTextColor="#94A3B8" style={[styles.textInput, { height: 64, textAlignVertical: 'top', paddingTop: 6 }]} multiline value={editProjects} onChangeText={setEditProjects} placeholder="Projects done" />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                  <TouchableOpacity style={styles.addPhotoBtn} disabled={isUploadingAssessorDoc} onPress={() => void handleUploadAssessorDoc('resume')}>
+                    <Text style={styles.addPhotoBtnText}>{editResumeUrl ? '✓ Resume' : '+ Resume'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.addPhotoBtn} disabled={isUploadingAssessorDoc} onPress={() => void handleUploadAssessorDoc('pan')}>
+                    <Text style={styles.addPhotoBtnText}>{editPanDocUrl ? '✓ PAN' : '+ PAN'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.addPhotoBtn} disabled={isUploadingAssessorDoc} onPress={() => void handleUploadAssessorDoc('degree')}>
+                    <Text style={styles.addPhotoBtnText}>{editDegreeMarksheetUrl ? '✓ Degree' : '+ Degree'}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+
             <TouchableOpacity style={styles.publishPhotoBtn} onPress={handleSaveProfileInfo}>
-              <Text style={styles.publishPhotoBtnText}>सभी बदलाव सेव करें ✓</Text>
+              <Text style={styles.publishPhotoBtnText}>{tr('सेव करें ✓', 'Save ✓', 'Save ✓')}</Text>
             </TouchableOpacity>
           </View>
         )}
 
         {/* Availability Switch */}
         <View style={styles.availabilityRow}>
-          <View>
-            <Text style={styles.availabilityTitle}>
-              {isAvailable ? '🟢 अभी काम के लिए उपलब्ध हैं' : '🔴 अभी व्यस्त / छुट्टी पर हैं'}
-            </Text>
-            <Text style={styles.availabilitySub}>
-              {isAvailable ? 'ग्राहक आपको सर्च में सीधे देख सकते हैं' : 'नये कॉल्स नहीं आएंगे'}
-            </Text>
-          </View>
+          <Text style={styles.availabilityTitle}>
+            {isAvailable ? tr('🟢 उपलब्ध', '🟢 Available', '🟢 Available') : tr('🔴 व्यस्त', '🔴 Busy', '🔴 Busy')}
+          </Text>
           <Switch
             value={isAvailable}
             onValueChange={handleToggleAvailability}
@@ -1133,37 +1124,39 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
       {/* Wallet / Earnings Summary */}
       <View style={styles.walletGrid}>
         <View style={styles.walletCard}>
-          <Text style={styles.walletLabel}>एक्टिव एस्क्रो कार्य मूल्य</Text>
+          <Text style={styles.walletLabel}>{tr('एस्क्रो', 'Escrow', 'Escrow')}</Text>
           <Text style={styles.walletValue}>₹{escrowTotal.toLocaleString('en-IN')}</Text>
-          <Text style={styles.walletHint}>कार्य पूर्ण OTP सत्यापन पर रिलीज</Text>
+          <Text style={styles.walletHint}>{tr('OTP पर', 'On OTP', 'On OTP')}</Text>
         </View>
         <View style={styles.walletCard}>
-          <Text style={styles.walletLabel}>वॉलेट बैलेंस / नेट पेआउट</Text>
+          <Text style={styles.walletLabel}>{tr('वॉलेट', 'Wallet', 'Wallet')}</Text>
           <Text style={[styles.walletValue, { color: COLORS.accent }]}>₹{walletBalance.toLocaleString('en-IN')}</Text>
-          <Text style={styles.walletHint}>
-            {contractor.jobsCompleted || 0} प्रोजेक्ट्स • शुरुआती 30 दिन ₹0 शुल्क (बाद का शुल्क पुष्टि लंबित)
-          </Text>
+          <Text style={styles.walletHint}>{contractor.jobsCompleted || 0} • 0% (30d)</Text>
         </View>
       </View>
 
-      {/* P3: Service Calendar, Quick ETA & Blocked Dates Card */}
+      {/* Schedule Card (Compact; Quick toggle hidden for Assessor) */}
       <View style={[styles.sectionContainer, { marginBottom: 14 }]}>
-        <Text style={styles.sectionTitle}>📅 सेवा कैलेंडर, क्विक ETA व ब्लॉक तिथियाँ</Text>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
-          <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F172A' }}>⚡ 15-30 मिनट SETU Quick उपलब्ध:</Text>
-          <Switch value={isQuickAvail} onValueChange={setIsQuickAvail} />
-        </View>
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569' }}>ETA (मिनट):</Text>
-            <TextInput style={[styles.rateInput, { textAlign: 'left', marginTop: 4 }]} keyboardType="numeric" value={etaMins} onChangeText={setEtaMins} />
+        <Text style={styles.sectionTitle}>📅 {tr('शेड्यूल', 'Schedule', 'Schedule')}</Text>
+        {!isAssessor && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F172A' }}>⚡ {tr('15m क्विक', '15m Quick', '15m Quick')}</Text>
+            <Switch value={isQuickAvail} onValueChange={setIsQuickAvail} />
           </View>
+        )}
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+          {!isAssessor && (
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569' }}>ETA (m)</Text>
+              <TextInput style={[styles.rateInput, { textAlign: 'left', marginTop: 4 }]} keyboardType="numeric" value={etaMins} onChangeText={setEtaMins} />
+            </View>
+          )}
           <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569' }}>दायरा (km):</Text>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569' }}>{tr('दायरा (km)', 'Radius (km)', 'km')}</Text>
             <TextInput style={[styles.rateInput, { textAlign: 'left', marginTop: 4 }]} keyboardType="numeric" value={serviceRadius} onChangeText={setServiceRadius} />
           </View>
           <View style={{ flex: 1.5 }}>
-            <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569' }}>कार्य समय:</Text>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569' }}>{tr('समय', 'Hours', 'Hours')}</Text>
             <TextInput style={[styles.rateInput, { textAlign: 'left', marginTop: 4 }]} value={workingHoursStr} onChangeText={setWorkingHoursStr} />
           </View>
         </View>
@@ -1172,7 +1165,7 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
             style={[styles.rateInput, { flex: 1, textAlign: 'left' }]}
             value={blockedDateInput}
             onChangeText={setBlockedDateInput}
-            placeholder="छुट्टी तिथि जोड़ें (2026-12-15)"
+            placeholder="YYYY-MM-DD"
           />
           <TouchableOpacity
             style={styles.addPhotoBtn}
@@ -1182,7 +1175,7 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
               setBlockedDateInput('');
             }}
           >
-            <Text style={styles.addPhotoBtnText}>+ तिथि जोड़ें</Text>
+            <Text style={styles.addPhotoBtnText}>+ {tr('जोड़ें', 'Add', 'Add')}</Text>
           </TouchableOpacity>
         </View>
         {blockedDates.length > 0 && (
@@ -1199,20 +1192,20 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
           </View>
         )}
         <TouchableOpacity style={[styles.publishPhotoBtn, { marginTop: 10 }]} onPress={handleSaveCalendarAndAvailability}>
-          <Text style={styles.publishPhotoBtnText}>📅 कैलेंडर व स्लॉट सेव करें ✓</Text>
+          <Text style={styles.publishPhotoBtnText}>{tr('सेव करें ✓', 'Save ✓', 'Save ✓')}</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Responsive Workbench: Left Column (Portfolio + Rate Card) | Right Column (Job Requests) */}
+      {/* Responsive Workbench: Left Column (Portfolio + Rate Card/Assessor Profile) | Right Column (Leads) */}
       <View style={dashboardTwoCol ? styles.workbenchRow : undefined}>
         <View style={dashboardTwoCol ? styles.workbenchLeftCol : undefined}>
-          {/* NEW FEATURE: WORK PORTFOLIO PHOTO UPLOADER */}
+          {/* Work Portfolio Photos */}
           <View style={styles.sectionContainer}>
         <View style={styles.sectionHeaderRow}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Ionicons name="images" size={18} color="#4338CA" />
+            <Ionicons name="images" size={16} color="#4338CA" />
             <Text style={styles.sectionTitle}>
-              मेरे काम की तस्वीरें ({contractor.portfolioPhotos?.length || 0})
+              {tr('फोटो', 'Photos', 'Photos')} ({contractor.portfolioPhotos?.length || 0})
             </Text>
           </View>
           <TouchableOpacity
@@ -1221,13 +1214,10 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
             activeOpacity={0.8}
           >
             <Text style={styles.addPhotoBtnText}>
-              {showAddPhotoModal ? 'बंद करें' : '+ नई फोटो जोड़ें'}
+              {showAddPhotoModal ? tr('बंद', 'Close', 'Close') : tr('+ जोड़ें', '+ Add', '+ Add')}
             </Text>
           </TouchableOpacity>
         </View>
-        <Text style={styles.sectionSub}>
-          जितनी अच्छी तस्वीरें होंगी, ग्राहक उतने ही ज्यादा आर्डर और बड़े ठेके देंगे।
-        </Text>
 
         {/* Add photo form (Real Cloudinary Upload — NO raw URL input!) */}
         {showAddPhotoModal && (
@@ -1312,7 +1302,7 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Ionicons name="videocam" size={18} color="#EA580C" />
               <Text style={styles.sectionTitle}>
-                {tr('काम के वीडियो / रील्स', 'Work Portfolio Videos', 'Kaam Ke Videos')} ({Array.isArray((contractor as any).videos) ? (contractor as any).videos.length : 0})
+                {tr('वीडियो', 'Videos', 'Videos')} ({Array.isArray((contractor as any).videos) ? (contractor as any).videos.length : 0})
               </Text>
             </View>
             <TouchableOpacity
@@ -1321,7 +1311,7 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
               activeOpacity={0.8}
             >
               <Text style={[styles.addPhotoBtnText, { color: '#C2410C' }]}>
-                {showAddVideoModal ? tr('बंद करें', 'Close', 'Band Karein') : tr('+ वीडियो जोड़ें', '+ Add Video', '+ Video Jodein')}
+                {showAddVideoModal ? tr('बंद', 'Close', 'Close') : tr('+ वीडियो', '+ Add', '+ Add')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -1394,12 +1384,59 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
         </View>
       </View>
 
-      {/* Live Self-Priced Rate Card Editor */}
+      {/* Assessor Profile Summary (NO Rate Card!) OR Trade Rate Card for all other trades */}
+      {isAssessor ? (
+        <View style={styles.sectionContainer}>
+          <View style={styles.sectionHeaderRow}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Ionicons name="school-outline" size={16} color={COLORS.primary} />
+              <Text style={styles.sectionTitle}>{tr('असेसर प्रोफाइल', 'Assessor Profile', 'Assessor Profile')}</Text>
+            </View>
+            <TouchableOpacity style={styles.editBtn} onPress={() => setIsEditingProfile(true)}>
+              <Text style={styles.editBtnText}>{tr('एडिट ✎', 'Edit ✎', 'Edit ✎')}</Text>
+            </TouchableOpacity>
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+            <View style={{ flex: 1, minWidth: 120, backgroundColor: '#F8FAFC', borderRadius: 8, padding: 9 }}>
+              <Text style={{ fontSize: 11, color: '#64748B', fontWeight: '700' }}>{tr('योग्यता', 'Qualification', 'Qualification')}</Text>
+              <Text style={{ fontSize: 13, color: '#0F172A', fontWeight: '800', marginTop: 2 }}>{(contractor as any).qualification || '—'}</Text>
+            </View>
+            <View style={{ flex: 1, minWidth: 120, backgroundColor: '#F8FAFC', borderRadius: 8, padding: 9 }}>
+              <Text style={{ fontSize: 11, color: '#64748B', fontWeight: '700' }}>{tr('अनुभव', 'Experience', 'Experience')}</Text>
+              <Text style={{ fontSize: 13, color: '#0F172A', fontWeight: '800', marginTop: 2 }}>{contractor.experienceYears || 0} yrs</Text>
+            </View>
+            <View style={{ flex: 1, minWidth: 120, backgroundColor: '#F8FAFC', borderRadius: 8, padding: 9 }}>
+              <Text style={{ fontSize: 11, color: '#64748B', fontWeight: '700' }}>DOB</Text>
+              <Text style={{ fontSize: 13, color: '#0F172A', fontWeight: '800', marginTop: 2 }}>{(contractor as any).dob || '—'}</Text>
+            </View>
+          </View>
+          {Boolean((contractor as any).projects) && (
+            <View style={{ backgroundColor: '#F8FAFC', borderRadius: 8, padding: 9, marginTop: 8 }}>
+              <Text style={{ fontSize: 11, color: '#64748B', fontWeight: '700' }}>{tr('प्रोजेक्ट्स', 'Projects', 'Projects')}</Text>
+              <Text style={{ fontSize: 12, color: '#0F172A', marginTop: 2 }}>{(contractor as any).projects}</Text>
+            </View>
+          )}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+            {[
+              { label: 'Resume', ok: Boolean((contractor as any).resumeUrl) },
+              { label: 'PAN', ok: Boolean((contractor as any).panDocUrl || (contractor as any).panNumber) },
+              { label: 'Aadhaar', ok: Boolean((contractor as any).aadhaarDocRef || (contractor as any).aadhaarNumber) },
+              { label: 'Degree', ok: Boolean((contractor as any).degreeMarksheetUrl) },
+            ].map((d) => (
+              <View key={d.label} style={{ backgroundColor: d.ok ? '#DCFCE7' : '#F1F5F9', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 }}>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: d.ok ? '#166534' : '#64748B' }}>
+                  {d.ok ? '✓' : '○'} {d.label}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : (
       <View style={styles.sectionContainer}>
         <View style={styles.sectionHeaderRow}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <Ionicons name="card-outline" size={16} color={COLORS.primary} />
-            <Text style={styles.sectionTitle}>मेरा ट्रेड-विशिष्ट रेट-कार्ड</Text>
+            <Text style={styles.sectionTitle}>{tr('रेट कार्ड', 'Rate Card', 'Rate Card')}</Text>
           </View>
           <TouchableOpacity
             style={styles.editBtn}
@@ -1411,57 +1448,41 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
               }
             }}
           >
-            <Text style={styles.editBtnText}>{isEditingRate ? 'सेव करें ✓' : 'एडिट करें ✎'}</Text>
+            <Text style={styles.editBtnText}>{isEditingRate ? tr('सेव ✓', 'Save ✓', 'Save ✓') : tr('एडिट ✎', 'Edit ✎', 'Edit ✎')}</Text>
           </TouchableOpacity>
         </View>
-        <Text style={styles.sectionSub}>
-          आप अपनी दिहाड़ी और अपनी फील्ड के अनुसार ठेका दरें खुद तय कर सकते हैं:
-        </Text>
 
-        <View style={styles.ratesBox}>
-          {/* Trade Market Research Hint */}
-          <View style={styles.tradeResearchBanner}>
-            <Ionicons name="stats-chart" size={14} color="#0369A1" />
-            <Text style={styles.tradeResearchText}>{tradeProfile.researchSummaryHi}</Text>
-          </View>
-
-          {/* Trade-Specific Priority Rate Mode Selector */}
-          <View style={{ marginBottom: 8 }}>
-            <Text style={styles.fieldLabel}>
-              आपकी श्रेणी ({tradeProfile.nameHindi}) का मुख्य दर तरीका <Text style={styles.reqStar}>*</Text>
-            </Text>
-            <View style={styles.rateTypeChipsRow}>
-              {tradeProfile.rateModes.map((mode) => {
-                const isSelected = selectedModeId === mode.id;
-                return (
-                  <TouchableOpacity
-                    key={mode.id}
-                    disabled={!isEditingRate}
+        <View style={[styles.ratesBox, { marginTop: 8 }]}>
+          <View style={styles.rateTypeChipsRow}>
+            {tradeProfile.rateModes.map((mode) => {
+              const isSelected = selectedModeId === mode.id;
+              return (
+                <TouchableOpacity
+                  key={mode.id}
+                  disabled={!isEditingRate}
+                  style={[
+                    styles.rateTypeChip,
+                    isSelected && styles.rateTypeChipActive,
+                    !isEditingRate && { opacity: 0.9 },
+                  ]}
+                  onPress={() => {
+                    setSelectedModeId(mode.id);
+                    setPrimaryRateType(mode.primaryRateTypeLabel);
+                  }}
+                >
+                  <Text
                     style={[
-                      styles.rateTypeChip,
-                      isSelected && styles.rateTypeChipActive,
-                      !isEditingRate && { opacity: 0.9 },
+                      styles.rateTypeChipText,
+                      isSelected && styles.rateTypeChipTextActive,
                     ]}
-                    onPress={() => {
-                      setSelectedModeId(mode.id);
-                      setPrimaryRateType(mode.primaryRateTypeLabel);
-                    }}
                   >
-                    <Text
-                      style={[
-                        styles.rateTypeChipText,
-                        isSelected && styles.rateTypeChipTextActive,
-                      ]}
-                    >
-                      {mode.labelHi}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+                    {mode.labelHi}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
 
-          {/* Dynamic Trade-Specific Rate Fields */}
           {tradeProfile.contractorFields.map((field) => {
             const isMandatory =
               Boolean(field.alwaysMandatory) ||
@@ -1469,21 +1490,18 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
             const val = tradeFieldValues[field.key] || '';
             return (
               <View key={field.key} style={styles.rateFieldRow}>
-                <View style={{ flex: 1, paddingRight: 8 }}>
-                  <Text style={styles.fieldLabel}>
-                    {field.labelHi.replace(' *', '')}
-                    {isMandatory && <Text style={styles.reqStar}> *</Text>}
-                  </Text>
-                  <Text style={styles.fieldSub}>{field.subLabelHi}</Text>
-                </View>
-                <View style={[styles.fieldInputWrapper, !field.isNumeric && { minWidth: 150 }]}>
+                <Text style={styles.fieldLabel}>
+                  {field.labelHi.replace(' *', '')}
+                  {isMandatory && <Text style={styles.reqStar}> *</Text>}
+                </Text>
+                <View style={[styles.fieldInputWrapper, { width: '100%' }]}>
                   {field.isNumeric && field.unitHi.includes('₹') && (
                     <Text style={styles.currencySymbol}>₹</Text>
                   )}
                   <TextInput placeholderTextColor="#94A3B8"
                     style={[
                       styles.rateInput,
-                      !field.isNumeric && { minWidth: 130, textAlign: 'left', fontSize: 12 },
+                      { flex: 1, textAlign: 'left' },
                       !isEditingRate && styles.rateInputDisabled,
                     ]}
                     value={val}
@@ -1500,10 +1518,9 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
             );
           })}
 
-          {/* P3: 28-Unit Flexible Multi-Rate Builder + Local Conversions */}
-          <View style={{ marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#E2E8F0' }}>
+          <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#E2E8F0' }}>
             <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A', marginBottom: 6 }}>
-              🧮 मल्टी-रेट कार्ड बिल्डर (28 मानक यूनिट्स व लोकल कन्वर्ज़न)
+              {tr('अतिरिक्त दरें', 'Extra Rates', 'Extra Rates')}
             </Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 8 }}>
               {RATE_UNIT_CATALOG.slice(0, 14).map((u) => (
@@ -1524,17 +1541,17 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
               ))}
             </ScrollView>
             <View style={{ flexDirection: 'row', gap: 6 }}>
-              <TextInput placeholderTextColor="#94A3B8" style={[styles.rateInput, { flex: 1.5, textAlign: 'left' }]} value={newMatrixService} onChangeText={setNewMatrixService} placeholder="सेवा (जैसे: पुट्टी + पेंट)" />
-              <TextInput placeholderTextColor="#94A3B8" style={[styles.rateInput, { flex: 0.8 }]} keyboardType="numeric" value={newMatrixRate} onChangeText={setNewMatrixRate} placeholder="₹ दर" />
-              <TextInput placeholderTextColor="#94A3B8" style={[styles.rateInput, { flex: 0.7 }]} keyboardType="numeric" value={newMatrixMinCharge} onChangeText={setNewMatrixMinCharge} placeholder="Min ₹" />
+              <TextInput placeholderTextColor="#94A3B8" style={[styles.rateInput, { flex: 1.5, textAlign: 'left' }]} value={newMatrixService} onChangeText={setNewMatrixService} placeholder={tr('सेवा', 'Service', 'Service')} />
+              <TextInput placeholderTextColor="#94A3B8" style={[styles.rateInput, { flex: 0.8 }]} keyboardType="numeric" value={newMatrixRate} onChangeText={setNewMatrixRate} placeholder="₹" />
+              <TextInput placeholderTextColor="#94A3B8" style={[styles.rateInput, { flex: 0.7 }]} keyboardType="numeric" value={newMatrixMinCharge} onChangeText={setNewMatrixMinCharge} placeholder="Min" />
             </View>
             {Number(newMatrixRate) > 0 && (
               <Text style={{ fontSize: 12, color: '#0369A1', fontWeight: '700', marginTop: 4 }}>
-                कन्वर्ज़न: {computeLocalUnitConversions(Number(newMatrixRate), newMatrixUnitId).map((c) => `${c.label}: ₹${c.value}`).join(' • ') || 'सीधा फिक्स्ड यूनिट रेट'}
+                {computeLocalUnitConversions(Number(newMatrixRate), newMatrixUnitId).map((c) => `${c.label}: ₹${c.value}`).join(' • ')}
               </Text>
             )}
             <TouchableOpacity style={[styles.publishPhotoBtn, { marginTop: 8 }]} onPress={handleAddMatrixRate}>
-              <Text style={styles.publishPhotoBtnText}>+ मल्टी-रेट कार्ड जोड़ें</Text>
+              <Text style={styles.publishPhotoBtnText}>+ {tr('जोड़ें', 'Add', 'Add')}</Text>
             </TouchableOpacity>
             {rateMatrix.map((rm, rIdx) => (
               <View key={rIdx} style={{ backgroundColor: '#F8FAFC', padding: 8, borderRadius: 8, marginTop: 6, flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -1545,6 +1562,7 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
           </View>
         </View>
       </View>
+      )}
         </View>
 
         {/* Customer Job Requests + P3 Open Jobs Multi-Bid + Lifecycle OTP + Progress Photos */}
@@ -1560,16 +1578,16 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
             <>
               <View style={styles.sectionHeaderRow}>
                 <Text style={styles.sectionTitle}>
-                  🔔 लीड इनबॉक्स व खुले टेंडर ({directJobs.length} सीधी / {displayOpenJobs.length} आपकी श्रेणी)
+                  🔔 {tr('लीड्स', 'Leads', 'Leads')} ({directJobs.length + displayOpenJobs.length})
                 </Text>
               </View>
 
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 10 }}>
                 {([
-                  { id: 'DIRECT', label: `नए लीड (${pendingLeads.length})` },
-                  { id: 'OPEN_BIDS', label: `📢 आपकी श्रेणी के काम (${displayOpenJobs.length})` },
-                  { id: 'ACTIVE', label: `सक्रिय कार्य (${activeLeads.length})` },
-                  { id: 'CLOSED', label: `पूर्ण / बंद (${closedLeads.length})` },
+                  { id: 'DIRECT', label: `${tr('नए', 'New', 'New')} (${pendingLeads.length})` },
+                  { id: 'OPEN_BIDS', label: `${tr('जॉब्स', 'Jobs', 'Jobs')} (${displayOpenJobs.length})` },
+                  { id: 'ACTIVE', label: `${tr('चालू', 'Active', 'Active')} (${activeLeads.length})` },
+                  { id: 'CLOSED', label: `${tr('पूर्ण', 'Done', 'Done')} (${closedLeads.length})` },
                 ] as const).map((tb) => (
                   <TouchableOpacity
                     key={tb.id}
@@ -1594,11 +1612,7 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
                 ) : displayOpenJobs.length === 0 ? (
                   <View style={styles.emptyJobsCard}>
                     <Text style={styles.emptyJobsText}>
-                      {tr(
-                        `आपकी श्रेणी (${contractor.category}) के लिए अभी कोई नया काम उपलब्ध नहीं है — SETU Official या ग्राहकों का नया काम आते ही सूचना मिलेगी।`,
-                        `No open jobs in your category (${contractor.category}) yet. You will be notified as soon as matching work is posted.`,
-                        `Aapki category (${contractor.category}) me abhi koi nayi job nahi hai.`
-                      )}
+                      {tr('कोई जॉब नहीं', 'No jobs yet', 'No jobs yet')}
                     </Text>
                   </View>
                 ) : (
@@ -1837,7 +1851,7 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
               ) : displayedJobs.length === 0 ? (
                 <View style={styles.emptyJobsCard}>
                   <Text style={styles.emptyJobsText}>
-                    इस सेक्शन में अभी कोई कार्य अनुरोध नहीं है।
+                    {tr('कोई लीड नहीं', 'No leads', 'No leads')}
                   </Text>
                 </View>
               ) : (
@@ -2116,15 +2130,17 @@ const styles = StyleSheet.create({
   },
   profileHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
+    gap: 10,
   },
   avatarBox: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: COLORS.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   avatarInitials: {
     fontSize: 20,
@@ -2133,47 +2149,52 @@ const styles = StyleSheet.create({
   },
   profileInfo: {
     flex: 1,
-    marginLeft: 12,
+    minWidth: 0,
   },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    flexWrap: 'wrap',
   },
   nameText: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     color: COLORS.textPrimary,
+    flexShrink: 1,
   },
   specialtyText: {
     fontSize: 12,
     color: COLORS.textSecondary,
-    marginTop: 1,
+    marginTop: 2,
   },
   badgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginTop: 4,
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 6,
   },
   proBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#0284C7',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
     gap: 3,
+    flexShrink: 0,
   },
   proBadgeText: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
   },
   ratingText: {
     fontSize: 12,
     color: COLORS.textSecondary,
-    fontWeight: '600',
+    fontWeight: '700',
+    flexShrink: 0,
   },
   availabilityRow: {
     flexDirection: 'row',
@@ -2378,9 +2399,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   rateFieldRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 6,
   },
   fieldLabel: {
     fontSize: 12,

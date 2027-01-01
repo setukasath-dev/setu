@@ -6,7 +6,8 @@ export interface PickedMedia {
   uri: string;
   base64?: string;
   name: string;
-  type: 'image' | 'video';
+  type: 'image' | 'video' | 'document';
+  mimeType?: string;
   sizeBytes?: number;
 }
 
@@ -254,4 +255,77 @@ export async function pickVideoFromGallery(): Promise<PickedMedia | null> {
     showAppAlert('त्रुटि', 'वीडियो चुनने में असमर्थ: ' + (error?.message || 'Unknown error'));
     return null;
   }
+}
+
+/**
+ * Cross-platform PDF / Image document picker (for Resume, Degree / Last Year Marksheet, PAN & Aadhaar).
+ * Accepts PDF, JPG, PNG, WEBP up to 5MB (matching backend /api/upload magic-byte checks).
+ */
+export async function pickDocumentFile(): Promise<PickedMedia | null> {
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'application/pdf,image/jpeg,image/png,image/webp';
+      input.style.display = 'none';
+      let settled = false;
+      const finish = (val: PickedMedia | null) => {
+        if (settled) return;
+        settled = true;
+        try {
+          input.remove();
+        } catch {
+          // ignore
+        }
+        resolve(val);
+      };
+      input.addEventListener('cancel', () => finish(null));
+      input.addEventListener('change', () => {
+        const file = input.files?.[0];
+        if (!file) {
+          finish(null);
+          return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          showAppAlert('फाइल बड़ी है', 'कृपया 5MB से छोटी PDF या फोटो चुनें।');
+          finish(null);
+          return;
+        }
+        const allowed = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+        const extOk = /\.(pdf|jpe?g|png|webp)$/i.test(file.name);
+        if (!allowed.includes(file.type) && !extOk) {
+          showAppAlert('अमान्य फाइल', 'केवल PDF, JPG, PNG या WEBP फाइल चुनें।');
+          finish(null);
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+          if (!dataUrl.startsWith('data:')) {
+            showAppAlert('त्रुटि', 'फाइल पढ़ने में समस्या हुई।');
+            finish(null);
+            return;
+          }
+          finish({
+            uri: dataUrl,
+            base64: dataUrl,
+            name: file.name || `doc_${Date.now()}.pdf`,
+            type: file.type === 'application/pdf' || /\.pdf$/i.test(file.name) ? 'document' : 'image',
+            mimeType: file.type || 'application/pdf',
+            sizeBytes: file.size,
+          });
+        };
+        reader.onerror = () => {
+          showAppAlert('त्रुटि', 'फाइल पढ़ने में समस्या हुई।');
+          finish(null);
+        };
+        reader.readAsDataURL(file);
+      });
+      document.body.appendChild(input);
+      input.click();
+    });
+  }
+
+  const picked = await pickImageFromGallery();
+  return picked ? { ...picked, type: 'image' } : null;
 }

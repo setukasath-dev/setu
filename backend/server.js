@@ -2517,15 +2517,24 @@ app.get('/api/admin/kyc/:id/document', requireAuth, requireRole('ADMIN'), async 
       }
     }
 
-    if (!kyc || !kyc.docFilePath) {
+    const docKey = String(req.query?.doc || 'aadhaar').toLowerCase().trim();
+    const fp = kyc?.fullProfileData && typeof kyc.fullProfileData === 'object' ? kyc.fullProfileData : {};
+    let selectedPath = '';
+    if (docKey === 'resume') selectedPath = fp.resumeUrl || '';
+    else if (docKey === 'pan') selectedPath = fp.panDocUrl || '';
+    else if (docKey === 'degree' || docKey === 'marksheet') selectedPath = fp.degreeMarksheetUrl || '';
+    else if (docKey === 'license') selectedPath = fp.tradeLicenseUrl || '';
+    else selectedPath = kyc?.docFilePath || fp.aadhaarDocRef || '';
+
+    if (!kyc || !selectedPath) {
       return res.status(404).json({ error: 'दस्तावेज नहीं मिला।' });
     }
-    if (isSafeExternalUrl(kyc.docFilePath) && !String(kyc.docFilePath).startsWith('cld_asset:')) {
-      return res.redirect(kyc.docFilePath);
+    if (isSafeExternalUrl(selectedPath) && !String(selectedPath).startsWith('cld_asset:')) {
+      return res.redirect(selectedPath);
     }
 
-    if (String(kyc.docFilePath).startsWith('cld_asset:')) {
-      const assetId = String(kyc.docFilePath).slice('cld_asset:'.length).trim();
+    if (String(selectedPath).startsWith('cld_asset:')) {
+      const assetId = String(selectedPath).slice('cld_asset:'.length).trim();
       const signedDownloadUrl = buildCloudinaryAssetDownloadUrl(assetId);
       if (!signedDownloadUrl) {
         return res.status(503).json({ error: 'Cloudinary क्रेडेंशियल कॉन्फ़िगर नहीं हैं।' });
@@ -2541,7 +2550,7 @@ app.get('/api/admin/kyc/:id/document', requireAuth, requireRole('ADMIN'), async 
       return res.send(Buffer.from(arrBuf));
     }
 
-    const filePath = path.join(PRIVATE_UPLOADS_DIR, path.basename(kyc.docFilePath));
+    const filePath = path.join(PRIVATE_UPLOADS_DIR, path.basename(selectedPath));
     if (!fs.existsSync(filePath)) {
       return res.status(404).json({ error: 'सुरक्षित दस्तावेज फाइल डिस्क पर नहीं मिली।' });
     }
@@ -2796,7 +2805,16 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
     const cleanAadhaarRaw = String(partnerData.aadhaarNumber || '').replace(/\D/g, '').slice(0, 12);
     const cleanPanRaw = asStr(partnerData.panNumber || '', 16).trim().toUpperCase();
     const cleanGstRaw = asStr(partnerData.gstNumber || partnerData.gstin || '', 24).trim().toUpperCase();
-    const quickServiceEnabled = partnerData.quickServiceEnabled !== false && partnerData.isQuickAvailable !== false;
+    const cleanDob = asStr(partnerData.dob || '', 20).trim();
+    const cleanQualification = asStr(partnerData.qualification || '', 180).trim();
+    const cleanProjects = asStr(partnerData.projects || '', 800).trim();
+    const cleanResumeUrl = asStr(partnerData.resumeUrl || '', 260).trim();
+    const cleanPanDocUrl = asStr(partnerData.panDocUrl || '', 260).trim();
+    const cleanDegreeMarksheetUrl = asStr(partnerData.degreeMarksheetUrl || '', 260).trim();
+    const cleanAadhaarDocRef = asStr(partnerData.aadhaarDocRef || partnerData.aadhaarPhotoUrl || '', 260).trim();
+    const quickServiceEnabled = category === 'audit_assessment'
+      ? false
+      : partnerData.quickServiceEnabled !== false && partnerData.isQuickAvailable !== false;
 
     const cleanPortfolioInput = Array.isArray(partnerData.portfolioPhotos)
       ? partnerData.portfolioPhotos
@@ -2899,9 +2917,16 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
       supplyCategoryId: asStr(partnerData.supplyCategoryId || 'general', 60) || 'general',
       aadhaarMasked: cleanAadhaarRaw ? `XXXX-XXXX-${cleanAadhaarRaw.slice(-4)}` : '',
       aadhaarLast4: cleanAadhaarRaw ? cleanAadhaarRaw.slice(-4) : '',
+      aadhaarDocRef: cleanAadhaarDocRef,
       panNumber: cleanPanRaw,
+      panDocUrl: cleanPanDocUrl,
       gstin: cleanGstRaw,
-      docFilePath: asStr(partnerData.aadhaarDocRef || partnerData.aadhaarPhotoUrl || '', 250),
+      dob: cleanDob,
+      qualification: cleanQualification,
+      projects: cleanProjects,
+      resumeUrl: cleanResumeUrl,
+      degreeMarksheetUrl: cleanDegreeMarksheetUrl,
+      docFilePath: cleanAadhaarDocRef || cleanPanDocUrl || cleanDegreeMarksheetUrl || '',
       avatarUrl: safeAvatarUrl,
       portfolioPhotos: finalPortfolioPhotos,
       accountHolderName: asStr(partnerData.accountHolderName || '', 100).trim(),
@@ -2993,8 +3018,15 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
           applicationRefId,
           pinCode: cleanPinCode,
           aadhaarNumber: docNumberFormatted,
+          aadhaarDocRef: cleanAadhaarDocRef,
           panNumber: cleanPanRaw,
+          panDocUrl: cleanPanDocUrl,
           gstin: cleanGstRaw,
+          dob: cleanDob,
+          qualification: cleanQualification,
+          projects: cleanProjects,
+          resumeUrl: cleanResumeUrl,
+          degreeMarksheetUrl: cleanDegreeMarksheetUrl,
           quickServiceEnabled,
           partnerTier: partnerTier === 'TURNKEY_CONTRACTOR' ? 'TURNKEY_CONTRACTOR' : 'SKILLED_WORKER',
           includesMaterialSupply,
@@ -3118,7 +3150,7 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
         ownershipStatus: 'OK',
         docType: cleanAadhaarRaw ? 'AADHAAR' : cleanGstRaw ? 'GST' : 'PAN',
         docNumber: docNumberFormatted,
-        docFilePath: asStr(partnerData.aadhaarDocRef || partnerData.aadhaarPhotoUrl || '', 250),
+        docFilePath: cleanAadhaarDocRef || cleanPanDocUrl || cleanDegreeMarksheetUrl || '',
         reviewerNotes: partnerData.noCriminalRecord ? 'Self-declared clean background' : '',
         status: 'PENDING',
         fullProfileData: fullProfileSnapshot,
@@ -3211,8 +3243,15 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
           applicationRefId,
           pinCode: cleanPinCode,
           aadhaarNumber: docNumberFormatted,
+          aadhaarDocRef: cleanAadhaarDocRef,
           panNumber: cleanPanRaw,
+          panDocUrl: cleanPanDocUrl,
           gstin: cleanGstRaw,
+          dob: cleanDob,
+          qualification: cleanQualification,
+          projects: cleanProjects,
+          resumeUrl: cleanResumeUrl,
+          degreeMarksheetUrl: cleanDegreeMarksheetUrl,
           quickServiceEnabled,
           isQuickAvailable: false,
           partnerTier: partnerTier === 'TURNKEY_CONTRACTOR' ? 'TURNKEY_CONTRACTOR' : 'SKILLED_WORKER',
@@ -3350,7 +3389,7 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
         ownershipStatus: 'OK',
         docType: cleanAadhaarRaw ? 'AADHAAR' : cleanGstRaw ? 'GST' : 'PAN',
         docNumber: docNumberFormatted,
-        docFilePath: asStr(partnerData.aadhaarDocRef || partnerData.aadhaarPhotoUrl || '', 250),
+        docFilePath: cleanAadhaarDocRef || cleanPanDocUrl || cleanDegreeMarksheetUrl || '',
         reviewerNotes: partnerData.noCriminalRecord ? 'Self-declared clean background' : '',
         status: 'PENDING',
         appliedDate: new Date().toLocaleDateString('hi-IN'),
@@ -3574,6 +3613,13 @@ app.post('/api/contractors/:id/profile', requireAuth, async (req, res) => {
   if (typeof rawBody.bankAccount === 'string') updates.bankAccount = asStr(rawBody.bankAccount, 30).trim();
   if (typeof rawBody.ifscCode === 'string') updates.ifscCode = asStr(rawBody.ifscCode, 20).trim().toUpperCase();
   if (typeof rawBody.upiId === 'string') updates.upiId = asStr(rawBody.upiId, 80).trim();
+  if (typeof rawBody.dob === 'string') updates.dob = asStr(rawBody.dob, 20).trim();
+  if (typeof rawBody.qualification === 'string') updates.qualification = asStr(rawBody.qualification, 180).trim();
+  if (typeof rawBody.projects === 'string') updates.projects = asStr(rawBody.projects, 800).trim();
+  if (typeof rawBody.resumeUrl === 'string') updates.resumeUrl = asStr(rawBody.resumeUrl, 260).trim();
+  if (typeof rawBody.panDocUrl === 'string') updates.panDocUrl = asStr(rawBody.panDocUrl, 260).trim();
+  if (typeof rawBody.degreeMarksheetUrl === 'string') updates.degreeMarksheetUrl = asStr(rawBody.degreeMarksheetUrl, 260).trim();
+  if (typeof rawBody.aadhaarDocRef === 'string') updates.aadhaarDocRef = asStr(rawBody.aadhaarDocRef, 260).trim();
   if (typeof rawBody.available === 'boolean') updates.available = rawBody.available;
   if (Array.isArray(rawBody.additionalRateCards)) {
     updates.additionalRateCards = rawBody.additionalRateCards
@@ -7286,8 +7332,15 @@ app.get('/api/admin/metrics', requireAuth, requireRole('ADMIN'), async (req, res
             tradeRateSpec: snap.tradeRateSpec || c?.tradeRateSpec || {},
             quickServiceEnabled: snap.quickServiceEnabled ?? c?.quickServiceEnabled ?? c?.isQuickAvailable ?? false,
             aadhaarNumber: c?.aadhaarNumber || snap.aadhaarMasked || k.docNumber || '',
+            aadhaarDocRef: snap.aadhaarDocRef || c?.aadhaarDocRef || k.docFilePath || '',
             panNumber: snap.panNumber || c?.panNumber || s?.panNumber || '',
+            panDocUrl: snap.panDocUrl || c?.panDocUrl || '',
             gstin: snap.gstin || c?.gstin || s?.gstin || '',
+            dob: snap.dob || c?.dob || '',
+            qualification: snap.qualification || c?.qualification || '',
+            projects: snap.projects || c?.projects || '',
+            resumeUrl: snap.resumeUrl || c?.resumeUrl || '',
+            degreeMarksheetUrl: snap.degreeMarksheetUrl || c?.degreeMarksheetUrl || '',
             accountHolderName: snap.accountHolderName || c?.accountHolderName || s?.accountHolderName || '',
             bankAccount: snap.bankAccount || c?.bankAccount || s?.bankAccount || '',
             ifscCode: snap.ifscCode || c?.ifscCode || s?.ifscCode || '',
@@ -7405,8 +7458,15 @@ app.get('/api/admin/metrics', requireAuth, requireRole('ADMIN'), async (req, res
             tradeRateSpec: snap.tradeRateSpec || c?.tradeRateSpec || {},
             quickServiceEnabled: snap.quickServiceEnabled ?? c?.quickServiceEnabled ?? c?.isQuickAvailable ?? false,
             aadhaarNumber: c?.aadhaarNumber || snap.aadhaarMasked || k.docNumber || '',
+            aadhaarDocRef: snap.aadhaarDocRef || c?.aadhaarDocRef || k.docFilePath || '',
             panNumber: snap.panNumber || c?.panNumber || s?.panNumber || '',
+            panDocUrl: snap.panDocUrl || c?.panDocUrl || '',
             gstin: snap.gstin || c?.gstin || s?.gstin || '',
+            dob: snap.dob || c?.dob || '',
+            qualification: snap.qualification || c?.qualification || '',
+            projects: snap.projects || c?.projects || '',
+            resumeUrl: snap.resumeUrl || c?.resumeUrl || '',
+            degreeMarksheetUrl: snap.degreeMarksheetUrl || c?.degreeMarksheetUrl || '',
             accountHolderName: snap.accountHolderName || c?.accountHolderName || s?.accountHolderName || '',
             bankAccount: snap.bankAccount || c?.bankAccount || s?.bankAccount || '',
             ifscCode: snap.ifscCode || c?.ifscCode || s?.ifscCode || '',
