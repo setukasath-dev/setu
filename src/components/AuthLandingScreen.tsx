@@ -75,7 +75,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
       ? initialRoleTab
       : 'KARIGAR'
     : roleTab;
-  const [authChannel, setAuthChannel] = useState<'PHONE' | 'EMAIL'>('PHONE');
+  const [authChannel, setAuthChannel] = useState<'PHONE' | 'EMAIL'>(() => (isPartnerPortal ? 'EMAIL' : 'PHONE'));
   const [step, setStep] = useState<'PHONE' | 'OTP' | 'COMPLETE_PHONE' | 'VERIFY_EMAIL'>('PHONE');
 
   const [phone, setPhone] = useState('');
@@ -288,7 +288,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
       );
     }
     const cleanSignupPhone = phone.replace(/\D/g, '').slice(-10);
-    if (isEmailSignup && !INDIAN_MOBILE_REGEX.test(cleanSignupPhone)) {
+    if (!isPartnerPortal && isEmailSignup && !INDIAN_MOBILE_REGEX.test(cleanSignupPhone)) {
       errors.phone = pickLang(
         language,
         'कृपया 6-9 से शुरू होने वाला 10-अंकीय मोबाइल नंबर दर्ज करें।',
@@ -737,7 +737,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
     {
       id: 'VENDOR',
       icon: 'store',
-      label: pickLang(language, 'सप्लायर दुकान', 'Supplier Store', 'Supplier Store'),
+      label: pickLang(language, 'सप्लायर', 'Supplier', 'Supplier'),
     },
   ];
   const visibleRoleOptions = isCustomerLocked
@@ -884,6 +884,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
               </Text>
             )}
 
+            {!isPartnerPortal && (
             <View
               style={[
                 styles.trustPillarsRow,
@@ -909,6 +910,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                 </Text>
               </View>
             </View>
+            )}
           </View>
 
           {/* Right Column: Language Confirmation + Role Selector + Auth Card */}
@@ -1042,14 +1044,17 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                       <View style={styles.orDividerRow}>
                         <View style={styles.orDividerLine} />
                         <Text style={styles.orDividerText}>
-                          {pickLang(language, 'या फ़ोन / ईमेल से जुड़ें', 'OR USE PHONE / EMAIL', 'YA PHONE / EMAIL SE LOGIN')}
+                          {isPartnerPortal
+                            ? pickLang(language, 'या ईमेल से', 'OR EMAIL', 'YA EMAIL SE')
+                            : pickLang(language, 'या फ़ोन / ईमेल से जुड़ें', 'OR USE PHONE / EMAIL', 'YA PHONE / EMAIL SE LOGIN')}
                         </Text>
                         <View style={styles.orDividerLine} />
                       </View>
                     </>
                   )}
 
-                  {/* Auth Channel Switcher */}
+                  {/* Auth Channel Switcher (Hidden on Partner Portal — Google & Email only, mobile collected in Onboarding) */}
+                  {!isPartnerPortal && (
                   <View style={styles.channelToggleRow}>
                     <TouchableOpacity
                       style={[styles.channelPill, authChannel === 'PHONE' && styles.channelPillActive]}
@@ -1085,6 +1090,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                       </Text>
                     </TouchableOpacity>
                   </View>
+                  )}
 
                   {authChannel === 'PHONE' ? (
                     <>
@@ -1173,6 +1179,8 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                           {fieldErrors.fullName ? (
                             <Text style={styles.errorText}>{fieldErrors.fullName}</Text>
                           ) : null}
+                          {!isPartnerPortal && (
+                          <>
                           <Text style={[styles.inputLabel, { color: colors.text }]}>
                             {pickLang(language, '10-अंकीय मोबाइल नंबर', '10-Digit Mobile Number', '10-Digit Mobile Number')}
                           </Text>
@@ -1192,6 +1200,8 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                           {fieldErrors.phone ? (
                             <Text style={styles.errorText}>{fieldErrors.phone}</Text>
                           ) : null}
+                          </>
+                          )}
                         </>
                       )}
 
@@ -1596,7 +1606,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                 </TouchableOpacity>
               )}
 
-              {onSwitchAppVariant && Platform.OS === 'web' && (isPartnerPortal || effectiveVariant === 'all') && (
+              {onSwitchAppVariant && Platform.OS === 'web' && !isPartnerPortal && effectiveVariant === 'all' && (
                 <TouchableOpacity
                   style={styles.adminEntryBtn}
                   onPress={() => onSwitchAppVariant(isPartnerPortal ? 'customer' : 'partner')}

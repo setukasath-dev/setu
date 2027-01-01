@@ -322,12 +322,17 @@ app.use(async (req, res, next) => {
   ) {
     return next();
   }
-  if (!getDbStatus().isMongoConnected && Date.now() - lastMongoRetryAt > 30000) {
+  const isCriticalAuthOrWrite =
+    req.path.startsWith('/api/auth/') ||
+    req.path.startsWith('/api/partners/') ||
+    req.path.startsWith('/api/admin/') ||
+    req.path.startsWith('/api/jobs');
+  if (!getDbStatus().isMongoConnected && (isCriticalAuthOrWrite || Date.now() - lastMongoRetryAt > 3000)) {
     lastMongoRetryAt = Date.now();
     try {
       await connectDB();
     } catch {
-      // non-fatal, local fallback active
+      // non-fatal; route returns 503 if still unavailable in prod
     }
   }
   next();
@@ -2000,6 +2005,9 @@ app.post('/api/auth/firebase', aiRateLimiter('firebase_auth_ip', 25), async (req
     });
   }
 
+  if (!getDbStatus().isMongoConnected) {
+    await connectDB().catch(() => {});
+  }
   if (!isDbAvailable()) {
     return res.status(503).json({ error: 'डेटाबेस अनुपलब्ध है। कृपया थोड़ी देर बाद पुनः प्रयास करें।' });
   }
