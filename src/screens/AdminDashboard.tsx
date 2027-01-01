@@ -1620,243 +1620,249 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
             )}
           </Text>
 
-          <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
-          {/* Official SETU Company Direct Job Post Desk (Auto-approved, strict category-matched delivery) */}
-          <View style={{ backgroundColor: isDark ? 'rgba(234,179,8,0.12)' : '#FEFCE8', borderWidth: 1.5, borderColor: '#EAB308', borderRadius: 12, padding: 12, marginTop: 10, marginBottom: 12, gap: 8 }}>
+          {/* Official SETU Company Direct Job Post Desk (Full width, clean Dark/Light contrast, zero overflow!) */}
+          <View
+            style={{
+              width: '100%',
+              maxWidth: '100%',
+              overflow: 'hidden',
+              backgroundColor: isDark ? '#151F32' : '#FFFBEB',
+              borderWidth: 1.5,
+              borderColor: isDark ? 'rgba(234,179,8,0.55)' : '#EAB308',
+              borderRadius: 14,
+              padding: 14,
+              marginTop: 10,
+              marginBottom: 12,
+              gap: 10,
+            }}
+          >
             <TouchableOpacity
               onPress={() => setShowOfficialJobForm((v) => !v)}
-              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
               activeOpacity={0.8}
             >
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 13, fontWeight: '900', color: isDark ? '#FACC15' : '#854D0E' }}>
-                  🏢 {pickLang(language, 'SETU Official Company से नई जॉब पोस्ट करें', 'Post Job as SETU Official Company', 'SETU Official Se Nayi Job Post Karein')}
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={{ fontSize: 14, fontWeight: '900', color: isDark ? '#FACC15' : '#854D0E' }}>
+                  {pickLang(language, 'SETU Official से नई जॉब पोस्ट करें', 'Post Official SETU Job', 'SETU Official Job Post Karein')}
                 </Text>
-                <Text style={{ fontSize: 12, color: isDark ? '#E2E8F0' : '#713F12', marginTop: 2 }}>
-                  {pickLang(language, 'ID: SETU-COMPANY-OFFICIAL • सीधे उसी श्रेणी के पार्टनर डैशबोर्ड में लाइव दिखेगी', 'ID: SETU-COMPANY-OFFICIAL • Appears strictly in matching category partner dashboards', 'Sirf matching category partners ko dikhegi')}
+                <Text style={{ fontSize: 12, color: isDark ? '#94A3B8' : '#713F12', marginTop: 2 }}>
+                  {pickLang(language, 'सीधे उसी श्रेणी के पार्टनर डैशबोर्ड में लाइव दिखेगी', 'Delivered directly to matching category partner dashboards', 'Sirf matching category partners ko dikhegi')}
                 </Text>
               </View>
               <Ionicons name={showOfficialJobForm ? 'chevron-up' : 'chevron-down'} size={20} color={isDark ? '#FACC15' : '#854D0E'} />
             </TouchableOpacity>
 
             {showOfficialJobForm && (
-              <View style={{ gap: 8, marginTop: 4 }}>
+              <View style={{ gap: 10, marginTop: 4, width: '100%' }}>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: isDark ? '#CBD5E1' : '#334155' }}>Target Audience</Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                   {([
-                    { id: 'CONTRACTOR' as const, label: '👷 Karigar / Turnkey' },
-                    { id: 'VENDOR' as const, label: '🏪 Supplier Store' },
-                    { id: 'ALL_MATCHED' as const, label: '🌐 Both (Matched)' },
+                    { id: 'CONTRACTOR' as const, label: 'Specialist / Agency' },
+                    { id: 'VENDOR' as const, label: 'Supplier Store' },
+                    { id: 'ALL_MATCHED' as const, label: 'Both (Matched)' },
                   ]).map((aud) => (
                     <TouchableOpacity
                       key={aud.id}
                       onPress={() => setOfficialJobForm((p) => ({ ...p, targetAudience: aud.id }))}
                       style={[
                         styles.targetChip,
-                        officialJobForm.targetAudience === aud.id && { backgroundColor: '#0F172A', borderColor: '#0F172A' },
+                        { backgroundColor: isDark ? '#0F172A' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1' },
+                        officialJobForm.targetAudience === aud.id && { backgroundColor: '#4F46E5', borderColor: '#4F46E5' },
                       ]}
                     >
-                      <Text style={[styles.targetChipText, officialJobForm.targetAudience === aud.id && { color: '#FFFFFF' }]}>
+                      <Text style={[styles.targetChipText, { color: isDark ? '#E2E8F0' : '#0F172A' }, officialJobForm.targetAudience === aud.id && { color: '#FFFFFF' }]}>
                         {aud.label}
                       </Text>
                     </TouchableOpacity>
                   ))}
                 </View>
 
-                <TextInput
-                  style={[styles.adminInput, { backgroundColor: themeColors.surface, borderColor: themeColors.cardBorder, color: themeColors.text }]}
-                  placeholder={pickLang(language, 'जॉब शीर्षक * (उदा. 5 प्लंबर चाहिए — भोपाल प्रोजेक्ट)', 'Job Title * (e.g. Need 5 Plumbers for Site)', 'Job Title *')}
-                  placeholderTextColor="#94A3B8"
-                  value={officialJobForm.title}
-                  onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, title: v }))}
-                />
-
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                  {[
-                    { id: 'plumber', label: 'Plumber' },
-                    { id: 'electrician', label: 'Electrician' },
-                    { id: 'carpenter', label: 'Carpenter' },
-                    { id: 'mason', label: 'Mason' },
-                    { id: 'painter', label: 'Painter' },
-                    { id: 'ac_repair', label: 'AC Repair' },
-                    { id: 'audit_assessment', label: 'Audit / Assessor' },
-                    { id: 'it_digital', label: 'IT / Digital' },
-                    { id: 'turnkey_builder', label: 'Turnkey' },
-                    { id: 'wedding_tent', label: 'Events' },
-                    { id: 'cleaning', label: 'Cleaning' },
-                    { id: 'transport', label: 'Transport' },
-                    { id: 'general', label: 'Supplier / General' },
-                    { id: 'cement', label: 'Cement Supply' },
-                    { id: 'hardware', label: 'Hardware Supply' },
-                  ].map((cat) => (
-                    <TouchableOpacity
-                      key={cat.id}
-                      onPress={() => setOfficialJobForm((p) => ({ ...p, category: cat.id }))}
-                      style={[
-                        styles.targetChip,
-                        officialJobForm.category === cat.id && { backgroundColor: '#EAB308', borderColor: '#CA8A04' },
-                      ]}
-                    >
-                      <Text style={[styles.targetChipText, officialJobForm.category === cat.id && { color: '#111827', fontWeight: '900' }]}>
-                        {cat.label}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ gap: 4 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: isDark ? '#CBD5E1' : '#334155' }}>Job Title *</Text>
                   <TextInput
-                    style={[styles.adminInput, { flex: 1, backgroundColor: themeColors.surface, borderColor: themeColors.cardBorder, color: themeColors.text }]}
-                    placeholder="City (e.g. Bhopal / All India)"
-                    placeholderTextColor="#94A3B8"
-                    value={officialJobForm.city}
-                    onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, city: v }))}
-                  />
-                  <TextInput
-                    style={[styles.adminInput, { width: 95, backgroundColor: themeColors.surface, borderColor: themeColors.cardBorder, color: themeColors.text }]}
-                    placeholder="Workers"
-                    placeholderTextColor="#94A3B8"
-                    keyboardType="numeric"
-                    value={officialJobForm.workersNeeded}
-                    onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, workersNeeded: v.replace(/\D/g, '') }))}
+                    style={[styles.adminInput, { width: '100%', backgroundColor: isDark ? '#0B1120' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]}
+                    placeholder="e.g. Skill Center Quality Audit — Bhopal"
+                    placeholderTextColor="#64748B"
+                    value={officialJobForm.title}
+                    onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, title: v }))}
                   />
                 </View>
 
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ gap: 4 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: isDark ? '#CBD5E1' : '#334155' }}>Category *</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {[
+                      { id: 'audit_assessment', label: 'Audit / Assessor' },
+                      { id: 'plumber', label: 'Plumber' },
+                      { id: 'electrician', label: 'Electrician' },
+                      { id: 'carpenter', label: 'Carpenter' },
+                      { id: 'mason', label: 'Mason' },
+                      { id: 'painter', label: 'Painter' },
+                      { id: 'ac_repair', label: 'AC Repair' },
+                      { id: 'it_digital', label: 'IT / Digital' },
+                      { id: 'turnkey_builder', label: 'Turnkey' },
+                      { id: 'wedding_tent', label: 'Events' },
+                      { id: 'cleaning', label: 'Cleaning' },
+                      { id: 'transport', label: 'Transport' },
+                      { id: 'general', label: 'Supplier' },
+                    ].map((cat) => (
+                      <TouchableOpacity
+                        key={cat.id}
+                        onPress={() => setOfficialJobForm((p) => ({ ...p, category: cat.id }))}
+                        style={[
+                          styles.targetChip,
+                          { backgroundColor: isDark ? '#0F172A' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1' },
+                          officialJobForm.category === cat.id && { backgroundColor: '#EAB308', borderColor: '#CA8A04' },
+                        ]}
+                      >
+                        <Text style={[styles.targetChipText, { color: isDark ? '#E2E8F0' : '#0F172A' }, officialJobForm.category === cat.id && { color: '#111827', fontWeight: '900' }]}>
+                          {cat.label}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <View style={{ flex: 2, minWidth: 160, gap: 4 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: isDark ? '#CBD5E1' : '#334155' }}>City / Location</Text>
+                    <TextInput
+                      style={[styles.adminInput, { width: '100%', backgroundColor: isDark ? '#0B1120' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]}
+                      placeholder="Bhopal / All India"
+                      placeholderTextColor="#64748B"
+                      value={officialJobForm.city}
+                      onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, city: v }))}
+                    />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 95, gap: 4 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: isDark ? '#CBD5E1' : '#334155' }}>Positions</Text>
+                    <TextInput
+                      style={[styles.adminInput, { width: '100%', backgroundColor: isDark ? '#0B1120' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]}
+                      placeholder="1"
+                      placeholderTextColor="#64748B"
+                      keyboardType="numeric"
+                      value={officialJobForm.workersNeeded}
+                      onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, workersNeeded: v.replace(/\D/g, '') }))}
+                    />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 110, gap: 4 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: isDark ? '#CBD5E1' : '#334155' }}>Budget ₹</Text>
+                    <TextInput
+                      style={[styles.adminInput, { width: '100%', backgroundColor: isDark ? '#0B1120' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]}
+                      placeholder="Optional"
+                      placeholderTextColor="#64748B"
+                      keyboardType="numeric"
+                      value={officialJobForm.budget}
+                      onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, budget: v.replace(/\D/g, '') }))}
+                    />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 90, gap: 4 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: isDark ? '#CBD5E1' : '#334155' }}>Days</Text>
+                    <TextInput
+                      style={[styles.adminInput, { width: '100%', backgroundColor: isDark ? '#0B1120' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]}
+                      placeholder="e.g. 2"
+                      placeholderTextColor="#64748B"
+                      keyboardType="numeric"
+                      value={officialJobForm.durationDays}
+                      onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, durationDays: v.replace(/\D/g, '') }))}
+                    />
+                  </View>
+                </View>
+
+                <View style={{ gap: 4 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: isDark ? '#CBD5E1' : '#334155' }}>Required Skills (comma separated, optional)</Text>
                   <TextInput
-                    style={[styles.adminInput, { flex: 1, backgroundColor: themeColors.surface, borderColor: themeColors.cardBorder, color: themeColors.text }]}
-                    placeholder="Budget / Rate ₹ (Optional)"
-                    placeholderTextColor="#94A3B8"
-                    keyboardType="numeric"
-                    value={officialJobForm.budget}
-                    onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, budget: v.replace(/\D/g, '') }))}
-                  />
-                  <TextInput
-                    style={[styles.adminInput, { width: 100, backgroundColor: themeColors.surface, borderColor: themeColors.cardBorder, color: themeColors.text }]}
-                    placeholder="Days"
-                    placeholderTextColor="#94A3B8"
-                    keyboardType="numeric"
-                    value={officialJobForm.durationDays}
-                    onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, durationDays: v.replace(/\D/g, '') }))}
+                    style={[styles.adminInput, { width: '100%', backgroundColor: isDark ? '#0B1120' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]}
+                    placeholder="e.g. Quality Audit, GPS Verification"
+                    placeholderTextColor="#64748B"
+                    value={officialJobForm.requiredSkillsText}
+                    onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, requiredSkillsText: v }))}
                   />
                 </View>
 
-                <TextInput
-                  style={[styles.adminInput, { backgroundColor: themeColors.surface, borderColor: themeColors.cardBorder, color: themeColors.text }]}
-                  placeholder="Extra Skill Tags (comma separated, optional)"
-                  placeholderTextColor="#94A3B8"
-                  value={officialJobForm.requiredSkillsText}
-                  onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, requiredSkillsText: v }))}
-                />
-
-                <TextInput
-                  style={[styles.adminInput, { minHeight: 70, textAlignVertical: 'top', backgroundColor: themeColors.surface, borderColor: themeColors.cardBorder, color: themeColors.text }]}
-                  multiline
-                  placeholder="Work description, site scope & deliverables *"
-                  placeholderTextColor="#94A3B8"
-                  value={officialJobForm.description}
-                  onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, description: v }))}
-                />
+                <View style={{ gap: 4 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: isDark ? '#CBD5E1' : '#334155' }}>Work Description & Deliverables *</Text>
+                  <TextInput
+                    style={[styles.adminInput, { width: '100%', minHeight: 72, textAlignVertical: 'top', paddingTop: 10, backgroundColor: isDark ? '#0B1120' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]}
+                    multiline
+                    placeholder="Describe scope, site expectations, and deliverables"
+                    placeholderTextColor="#64748B"
+                    value={officialJobForm.description}
+                    onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, description: v }))}
+                  />
+                </View>
 
                 {officialJobForm.category === 'audit_assessment' && (
-                  <View style={{ backgroundColor: '#EEF2FF', borderRadius: 10, padding: 10, gap: 8, borderWidth: 1, borderColor: '#C7D2FE' }}>
-                    <Text style={{ fontSize: 12, fontWeight: '900', color: '#3730A3' }}>Assessor Marketplace Terms</Text>
+                  <View style={{ width: '100%', backgroundColor: isDark ? '#0F172A' : '#EEF2FF', borderRadius: 12, padding: 12, gap: 10, borderWidth: 1, borderColor: isDark ? 'rgba(129,140,248,0.35)' : '#C7D2FE' }}>
+                    <Text style={{ fontSize: 12, fontWeight: '900', color: isDark ? '#A5B4FC' : '#3730A3' }}>Assessor Marketplace Terms</Text>
                     <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
                       {(['DISTRICT', 'STATE', 'PAN_INDIA', 'REMOTE'] as const).map((wm) => (
                         <TouchableOpacity
                           key={wm}
                           onPress={() => setOfficialJobForm((p) => ({ ...p, workMode: wm }))}
                           style={{
-                            paddingHorizontal: 9,
+                            paddingHorizontal: 10,
                             paddingVertical: 5,
                             borderRadius: 999,
-                            backgroundColor: officialJobForm.workMode === wm ? '#4F46E5' : '#FFFFFF',
+                            backgroundColor: officialJobForm.workMode === wm ? '#4F46E5' : isDark ? '#1E293B' : '#FFFFFF',
                             borderWidth: 1,
-                            borderColor: '#C7D2FE',
+                            borderColor: isDark ? '#475569' : '#C7D2FE',
                           }}
                         >
-                          <Text style={{ fontSize: 11, fontWeight: '800', color: officialJobForm.workMode === wm ? '#FFFFFF' : '#0F172A' }}>{wm}</Text>
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: officialJobForm.workMode === wm ? '#FFFFFF' : isDark ? '#E2E8F0' : '#0F172A' }}>{wm}</Text>
                         </TouchableOpacity>
                       ))}
                     </View>
-                    <View style={{ flexDirection: 'row', gap: 6 }}>
-                      <TextInput
-                        style={[styles.adminInput, { flex: 1, backgroundColor: '#FFFFFF', color: '#0F172A' }]}
-                        placeholder="State"
-                        placeholderTextColor="#94A3B8"
-                        value={officialJobForm.state}
-                        onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, state: v }))}
-                      />
-                      <TextInput
-                        style={[styles.adminInput, { flex: 1, backgroundColor: '#FFFFFF', color: '#0F172A' }]}
-                        placeholder="Sector (e.g. Skill Development)"
-                        placeholderTextColor="#94A3B8"
-                        value={officialJobForm.sector}
-                        onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, sector: v }))}
-                      />
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      <View style={{ flex: 1, minWidth: 150, gap: 4 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: isDark ? '#94A3B8' : '#334155' }}>State</Text>
+                        <TextInput style={[styles.adminInput, { width: '100%', backgroundColor: isDark ? '#1E293B' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]} placeholder="Madhya Pradesh" placeholderTextColor="#64748B" value={officialJobForm.state} onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, state: v }))} />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 150, gap: 4 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: isDark ? '#94A3B8' : '#334155' }}>Sector</Text>
+                        <TextInput style={[styles.adminInput, { width: '100%', backgroundColor: isDark ? '#1E293B' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]} placeholder="Skill Development" placeholderTextColor="#64748B" value={officialJobForm.sector} onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, sector: v }))} />
+                      </View>
                     </View>
-                    <View style={{ flexDirection: 'row', gap: 6 }}>
-                      <TextInput
-                        style={[styles.adminInput, { flex: 1, backgroundColor: '#FFFFFF', color: '#0F172A' }]}
-                        placeholder="Start YYYY-MM-DD"
-                        placeholderTextColor="#94A3B8"
-                        value={officialJobForm.startDate}
-                        onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, startDate: v }))}
-                      />
-                      <TextInput
-                        style={[styles.adminInput, { flex: 1, backgroundColor: '#FFFFFF', color: '#0F172A' }]}
-                        placeholder="End YYYY-MM-DD"
-                        placeholderTextColor="#94A3B8"
-                        value={officialJobForm.endDate}
-                        onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, endDate: v }))}
-                      />
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      <View style={{ flex: 1, minWidth: 140, gap: 4 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: isDark ? '#94A3B8' : '#334155' }}>Start Date</Text>
+                        <TextInput style={[styles.adminInput, { width: '100%', backgroundColor: isDark ? '#1E293B' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]} placeholder="YYYY-MM-DD" placeholderTextColor="#64748B" value={officialJobForm.startDate} onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, startDate: v }))} />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 140, gap: 4 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: isDark ? '#94A3B8' : '#334155' }}>End Date</Text>
+                        <TextInput style={[styles.adminInput, { width: '100%', backgroundColor: isDark ? '#1E293B' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]} placeholder="YYYY-MM-DD" placeholderTextColor="#64748B" value={officialJobForm.endDate} onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, endDate: v }))} />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 130, gap: 4 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: isDark ? '#94A3B8' : '#334155' }}>Assessment Fee ₹</Text>
+                        <TextInput style={[styles.adminInput, { width: '100%', backgroundColor: isDark ? '#1E293B' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]} placeholder="e.g. 3500" placeholderTextColor="#64748B" keyboardType="numeric" value={officialJobForm.assessmentFee} onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, assessmentFee: v.replace(/\D/g, '') }))} />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 110, gap: 4 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: isDark ? '#94A3B8' : '#334155' }}>Min Exp (yrs)</Text>
+                        <TextInput style={[styles.adminInput, { width: '100%', backgroundColor: isDark ? '#1E293B' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]} placeholder="0" placeholderTextColor="#64748B" keyboardType="numeric" value={officialJobForm.minExperienceYears} onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, minExperienceYears: v.replace(/\D/g, '') }))} />
+                      </View>
                     </View>
-                    <View style={{ flexDirection: 'row', gap: 6 }}>
-                      <TextInput
-                        style={[styles.adminInput, { flex: 1, backgroundColor: '#FFFFFF', color: '#0F172A' }]}
-                        placeholder="Assessment Fee ₹"
-                        placeholderTextColor="#94A3B8"
-                        keyboardType="numeric"
-                        value={officialJobForm.assessmentFee}
-                        onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, assessmentFee: v.replace(/\D/g, '') }))}
-                      />
-                      <TextInput
-                        style={[styles.adminInput, { flex: 1, backgroundColor: '#FFFFFF', color: '#0F172A' }]}
-                        placeholder="Min Exp (yrs)"
-                        placeholderTextColor="#94A3B8"
-                        keyboardType="numeric"
-                        value={officialJobForm.minExperienceYears}
-                        onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, minExperienceYears: v.replace(/\D/g, '') }))}
-                      />
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      <View style={{ flex: 1, minWidth: 180, gap: 4 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: isDark ? '#94A3B8' : '#334155' }}>TA/DA Policy</Text>
+                        <TextInput style={[styles.adminInput, { width: '100%', backgroundColor: isDark ? '#1E293B' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]} placeholder="Actual travel + ₹600/day DA" placeholderTextColor="#64748B" value={officialJobForm.taDaPolicy} onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, taDaPolicy: v }))} />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 180, gap: 4 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: isDark ? '#94A3B8' : '#334155' }}>Payment Terms</Text>
+                        <TextInput style={[styles.adminInput, { width: '100%', backgroundColor: isDark ? '#1E293B' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]} placeholder="7 working days post verification" placeholderTextColor="#64748B" value={officialJobForm.paymentTerms} onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, paymentTerms: v }))} />
+                      </View>
                     </View>
-                    <TextInput
-                      style={[styles.adminInput, { backgroundColor: '#FFFFFF', color: '#0F172A' }]}
-                      placeholder="TA/DA Policy (e.g. Actual travel + ₹600/day DA)"
-                      placeholderTextColor="#94A3B8"
-                      value={officialJobForm.taDaPolicy}
-                      onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, taDaPolicy: v }))}
-                    />
-                    <TextInput
-                      style={[styles.adminInput, { backgroundColor: '#FFFFFF', color: '#0F172A' }]}
-                      placeholder="Payment Terms (e.g. 7 working days post verification)"
-                      placeholderTextColor="#94A3B8"
-                      value={officialJobForm.paymentTerms}
-                      onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, paymentTerms: v }))}
-                    />
-                    <TextInput
-                      style={[styles.adminInput, { backgroundColor: '#FFFFFF', color: '#0F172A' }]}
-                      placeholder="Required Qualification (e.g. B.Tech / Graduate)"
-                      placeholderTextColor="#94A3B8"
-                      value={officialJobForm.qualificationRequired}
-                      onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, qualificationRequired: v }))}
-                    />
-                    <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}>
+                    <View style={{ gap: 4 }}>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: isDark ? '#94A3B8' : '#334155' }}>Required Qualification</Text>
+                      <TextInput style={[styles.adminInput, { width: '100%', backgroundColor: isDark ? '#1E293B' : '#FFFFFF', borderColor: isDark ? '#334155' : '#CBD5E1', color: isDark ? '#F1F5F9' : '#0F172A' }]} placeholder="e.g. Graduate / B.Tech" placeholderTextColor="#64748B" value={officialJobForm.qualificationRequired} onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, qualificationRequired: v }))} />
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 18, alignItems: 'center', flexWrap: 'wrap' }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         <Switch value={officialJobForm.travelRequired} onValueChange={(v) => setOfficialJobForm((p) => ({ ...p, travelRequired: v }))} />
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F172A' }}>Travel Req.</Text>
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: isDark ? '#E2E8F0' : '#0F172A' }}>Travel Required</Text>
                       </View>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         <Switch value={officialJobForm.accommodationProvided} onValueChange={(v) => setOfficialJobForm((p) => ({ ...p, accommodationProvided: v }))} />
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F172A' }}>Stay Included</Text>
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: isDark ? '#E2E8F0' : '#0F172A' }}>Stay Included</Text>
                       </View>
                     </View>
                   </View>
@@ -1864,7 +1870,7 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
 
                 <TouchableOpacity
                   disabled={officialJobSubmitting}
-                  style={{ backgroundColor: '#EAB308', borderRadius: 10, paddingVertical: 12, alignItems: 'center', minHeight: 46, justifyContent: 'center' }}
+                  style={{ width: '100%', backgroundColor: '#EAB308', borderRadius: 10, paddingVertical: 12, alignItems: 'center', minHeight: 46, justifyContent: 'center' }}
                   onPress={async () => {
                     if (officialJobForm.title.trim().length < 3) {
                       showAppAlert('शीर्षक अनिवार्य', 'कृपया जॉब का स्पष्ट शीर्षक (कम से कम 3 अक्षर) दर्ज करें।');
@@ -1916,13 +1922,14 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
                   }}
                 >
                   <Text style={{ fontSize: 13, fontWeight: '900', color: '#111827' }}>
-                    {officialJobSubmitting ? 'पोस्ट हो रहा है...' : '🏢 SETU Official से लाइव पोस्ट करें'}
+                    {officialJobSubmitting ? 'पोस्ट हो रहा है...' : 'Publish Official Job'}
                   </Text>
                 </TouchableOpacity>
               </View>
             )}
           </View>
 
+          <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
             {(['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as const).map((st) => {
               const cnt =
                 st === 'ALL'

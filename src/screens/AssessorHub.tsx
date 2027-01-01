@@ -24,10 +24,12 @@ import {
   AssessorPalette,
   AssessorPaymentsData,
   AssessorTabId,
+  ProfileSubTab,
   cleanAssessorBio,
   cleanAssessorSkills,
   cleanMaskedId,
   computeProfileCompletion,
+  displayAssessorName,
   evaluateAssessorJobMatch,
   fmtInr,
   getAssessorPalette,
@@ -109,6 +111,8 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
   const isDesktop = width >= 960;
 
   const [tab, setTab] = useState<AssessorTabId>('DASHBOARD');
+  const [profileSubTab, setProfileSubTab] = useState<ProfileSubTab>('OVERVIEW');
+  const [avatarBroken, setAvatarBroken] = useState(false);
   const [profile, setProfile] = useState<AssessorOwnerProfile>(() => buildFallbackProfile(contractor));
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [jobs, setJobs] = useState<JobPostItem[]>([]);
@@ -294,9 +298,13 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
           profile={profile}
           language={language}
           isDark={isDark}
+          initialSubTab={profileSubTab}
           onProfileUpdated={(next) => {
+            if (next.avatar !== profile.avatar) setAvatarBroken(false);
             setProfile(next);
             onUpdateContractorProfile?.({
+              name: next.name,
+              avatar: next.avatar,
               available: next.available,
               city: next.city,
               locality: next.locality,
@@ -339,18 +347,33 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
         {/* Compact Profile & Verification Hero */}
         <View style={s.heroCard}>
           <View style={s.heroTop}>
-            {profile.avatar ? (
-              <Image source={{ uri: profile.avatar }} style={s.avatarImg} />
+            {profile.avatar && !avatarBroken ? (
+              <Image source={{ uri: profile.avatar }} style={s.avatarImg} onError={() => setAvatarBroken(true)} />
             ) : (
               <View style={s.avatarBox}>
-                <Text style={s.avatarLetter}>{(profile.name || 'A').trim().charAt(0).toUpperCase()}</Text>
+                <Text style={s.avatarLetter}>{(displayAssessorName(profile.name) || 'A').charAt(0).toUpperCase()}</Text>
               </View>
             )}
             <View style={{ flex: 1, minWidth: 140 }}>
-              <Text style={s.heroName} numberOfLines={1}>{profile.name}</Text>
-              <Text style={s.heroSub} numberOfLines={1}>
-                {[profile.qualification || t('असेसर', 'Assessor', 'Assessor'), profile.city, workModeLabel(profile.preferredWorkScope, isHi)].filter(Boolean).join(' • ')}
-              </Text>
+              <Text style={s.heroName} numberOfLines={1}>{displayAssessorName(profile.name)}</Text>
+              <View style={s.metaPillRow}>
+                {Boolean(profile.qualification) && (
+                  <View style={s.metaChip}>
+                    <SetuIcon name="award" size={11} color={P.indigo} />
+                    <Text style={s.metaChipText} numberOfLines={1}>{profile.qualification.toUpperCase()}</Text>
+                  </View>
+                )}
+                {Boolean(profile.city) && (
+                  <View style={s.metaChip}>
+                    <SetuIcon name="map-pin" size={11} color={P.textMuted} />
+                    <Text style={s.metaChipText} numberOfLines={1}>{profile.city}</Text>
+                  </View>
+                )}
+                <View style={s.metaChip}>
+                  <SetuIcon name="globe" size={11} color={P.info} />
+                  <Text style={s.metaChipText} numberOfLines={1}>{workModeLabel(profile.preferredWorkScope, isHi)}</Text>
+                </View>
+              </View>
               <View style={s.badgeRow}>
                 <View style={[s.statusPill, { backgroundColor: profile.verified ? P.successBg : P.warningBg }]}>
                   <SetuIcon name={profile.verified ? 'shield-check' : 'clock'} size={12} color={profile.verified ? P.success : P.warning} />
@@ -380,12 +403,24 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
             <View style={s.progressTrack}>
               <View style={[s.progressFill, { width: `${completion.percent}%` as any }]} />
             </View>
-            {completion.missing.length > 0 && (
-              <TouchableOpacity onPress={() => setTab('PROFILE')}>
-                <Text style={s.completeLink}>
-                  {t('पूरा करें', 'Add next', 'Complete karein')}: {completion.missing.slice(0, 3).join(', ')} →
-                </Text>
-              </TouchableOpacity>
+            {completion.items.filter((i) => !i.ok).length > 0 && (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                {completion.items
+                  .filter((i) => !i.ok)
+                  .slice(0, 4)
+                  .map((item) => (
+                    <TouchableOpacity
+                      key={item.id}
+                      style={s.todoPill}
+                      onPress={() => {
+                        setProfileSubTab(item.section);
+                        setTab('PROFILE');
+                      }}
+                    >
+                      <Text style={s.todoPillText}>+ {trAssessor(language, item.labelHi, item.label, item.labelHg)}</Text>
+                    </TouchableOpacity>
+                  ))}
+              </View>
             )}
           </View>
         </View>
@@ -623,6 +658,11 @@ function makeStyles(P: AssessorPalette) {
     avatarLetter: { color: '#FFFFFF', fontSize: 18, fontWeight: '900' },
     heroName: { fontSize: 16, fontWeight: '900', color: P.navy },
     heroSub: { fontSize: 12, color: P.textMuted, marginTop: 2 },
+    metaPillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 5 },
+    metaChip: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: P.bg, borderWidth: 1, borderColor: P.border, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, maxWidth: '100%' },
+    metaChipText: { fontSize: 11, fontWeight: '700', color: P.text },
+    todoPill: { backgroundColor: P.indigoSoft, borderWidth: 1, borderColor: P.indigoBorder, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
+    todoPillText: { fontSize: 11, fontWeight: '800', color: P.indigo },
     badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 5 },
     statusPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
     statusPillText: { fontSize: 11, fontWeight: '800' },

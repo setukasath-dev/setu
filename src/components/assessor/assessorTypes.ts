@@ -410,29 +410,50 @@ export function statusMeta(status: string, isHi: boolean): { label: string; colo
 export function workModeLabel(mode: string, isHi: boolean): string {
   const k = String(mode || '').toUpperCase();
   if (k === 'PAN_INDIA' || k === 'INDIA') return isHi ? 'पूरे भारत में' : 'PAN India';
-  if (k === 'STATE') return isHi ? 'राज्य स्तर' : 'State';
-  if (k === 'REMOTE') return isHi ? 'रिमोट' : 'Remote';
-  return isHi ? 'जिला स्तर' : 'District';
+  if (k === 'STATE') return isHi ? 'राज्य स्तर' : 'State-wide';
+  if (k === 'REMOTE') return isHi ? 'रिमोट / ऑनलाइन' : 'Remote';
+  return isHi ? 'जिला स्तर' : 'District Only';
 }
 
-export function computeProfileCompletion(p: AssessorOwnerProfile | null): { percent: number; missing: string[] } {
-  if (!p) return { percent: 0, missing: ['profile'] };
-  const checks: { ok: boolean; label: string }[] = [
-    { ok: Boolean(p.name && p.city), label: 'Basic Info' },
-    { ok: Boolean(p.qualification || p.qualifications.length > 0), label: 'Qualification' },
-    { ok: p.experienceYears > 0 || p.workExperience.length > 0, label: 'Experience' },
-    { ok: p.sectors.length > 0, label: 'Sectors' },
-    { ok: p.skills.length > 0, label: 'Skills' },
-    { ok: Boolean(p.legacyDocs.hasResume || p.assessorDocuments.some((d) => d.docType === 'RESUME')), label: 'Resume' },
-    { ok: Boolean(p.legacyDocs.hasAadhaar || p.assessorDocuments.some((d) => d.docType === 'AADHAAR')), label: 'Aadhaar' },
-    { ok: Boolean(p.legacyDocs.hasPan || p.assessorDocuments.some((d) => d.docType === 'PAN')), label: 'PAN' },
-    { ok: Boolean(p.legacyDocs.hasDegree || p.assessorDocuments.some((d) => d.docType === 'DEGREE' || d.docType === 'MARKSHEET')), label: 'Degree' },
-    { ok: p.hasBankOrUpi, label: 'Payout' },
+export function displayAssessorName(raw = ''): string {
+  return String(raw || '').replace(/\s*\([^)]*\)\s*$/g, '').trim() || String(raw || '').trim();
+}
+
+export type ProfileSubTab = 'OVERVIEW' | 'EXPERIENCE' | 'DOCUMENTS';
+
+export interface ProfileChecklistItem {
+  id: string;
+  ok: boolean;
+  label: string;
+  labelHi: string;
+  labelHg: string;
+  section: ProfileSubTab;
+}
+
+export function getProfileChecklist(p: AssessorOwnerProfile | null): ProfileChecklistItem[] {
+  if (!p) return [];
+  return [
+    { id: 'basic', ok: Boolean(p.name && p.city), label: 'Name & City', labelHi: 'नाम और शहर', labelHg: 'Naam aur City', section: 'OVERVIEW' },
+    { id: 'photo', ok: Boolean(p.avatar && /^https:\/\//i.test(p.avatar)), label: 'Profile Photo', labelHi: 'प्रोफाइल फोटो', labelHg: 'Profile Photo', section: 'OVERVIEW' },
+    { id: 'sectors', ok: p.sectors.length > 0, label: 'Work Sectors', labelHi: 'कार्य सेक्टर', labelHg: 'Sectors', section: 'OVERVIEW' },
+    { id: 'skills', ok: p.skills.length > 0, label: 'Skills', labelHi: 'कौशल', labelHg: 'Skills', section: 'OVERVIEW' },
+    { id: 'payout', ok: p.hasBankOrUpi, label: 'Bank / UPI', labelHi: 'बैंक / UPI', labelHg: 'Bank / UPI', section: 'OVERVIEW' },
+    { id: 'qual', ok: Boolean(p.qualification || p.qualifications.length > 0), label: 'Education', labelHi: 'शिक्षा / डिग्री', labelHg: 'Education', section: 'EXPERIENCE' },
+    { id: 'exp', ok: p.experienceYears > 0 || p.workExperience.length > 0, label: 'Experience', labelHi: 'कार्य अनुभव', labelHg: 'Experience', section: 'EXPERIENCE' },
+    { id: 'resume', ok: Boolean(p.legacyDocs.hasResume || p.assessorDocuments.some((d) => d.docType === 'RESUME')), label: 'Resume (CV)', labelHi: 'रिज्यूमे', labelHg: 'Resume', section: 'DOCUMENTS' },
+    { id: 'id_proof', ok: Boolean(p.legacyDocs.hasAadhaar || p.legacyDocs.hasPan || p.assessorDocuments.some((d) => d.docType === 'AADHAAR' || d.docType === 'PAN')), label: 'ID Proof', labelHi: 'पहचान पत्र', labelHg: 'ID Proof', section: 'DOCUMENTS' },
+    { id: 'degree_doc', ok: Boolean(p.legacyDocs.hasDegree || p.assessorDocuments.some((d) => d.docType === 'DEGREE' || d.docType === 'MARKSHEET')), label: 'Degree Doc', labelHi: 'डिग्री फाइल', labelHg: 'Degree Doc', section: 'DOCUMENTS' },
   ];
-  const done = checks.filter((c) => c.ok).length;
+}
+
+export function computeProfileCompletion(p: AssessorOwnerProfile | null): { percent: number; missing: string[]; items: ProfileChecklistItem[] } {
+  const items = getProfileChecklist(p);
+  if (items.length === 0) return { percent: 0, missing: ['Profile'], items: [] };
+  const done = items.filter((c) => c.ok).length;
   return {
-    percent: Math.round((done / checks.length) * 100),
-    missing: checks.filter((c) => !c.ok).map((c) => c.label),
+    percent: Math.round((done / items.length) * 100),
+    missing: items.filter((c) => !c.ok).map((c) => c.label),
+    items,
   };
 }
 

@@ -382,6 +382,43 @@ function registerAssessorRoutes(app, deps) {
       }
       if (!c) return res.status(404).json({ error: 'Assessor profile not found.' });
 
+      if (typeof b.name === 'string' && b.name.trim().length >= 2) {
+        c.name = asStr(b.name.trim(), 100);
+        if (isMongo && models.User && req.user.userId && /^[a-f0-9]{24}$/i.test(String(req.user.userId))) {
+          await models.User.updateOne({ _id: req.user.userId }, { $set: { name: c.name } }).catch(() => {});
+        }
+      }
+      if (typeof b.avatar === 'string' && b.avatar.trim()) {
+        const av = b.avatar.trim();
+        if (/^https:\/\//i.test(av) || av.startsWith('/uploads/public/')) {
+          c.avatar = asStr(av, 350);
+          if (isMongo && models.User && req.user.userId && /^[a-f0-9]{24}$/i.test(String(req.user.userId))) {
+            await models.User.updateOne({ _id: req.user.userId }, { $set: { avatarUrl: c.avatar } }).catch(() => {});
+          }
+        }
+      }
+      if (typeof b.accountHolderName === 'string') c.accountHolderName = asStr(b.accountHolderName, 100).trim();
+      if (typeof b.bankAccount === 'string' && b.bankAccount.trim()) {
+        const acct = b.bankAccount.replace(/\s+/g, '');
+        if (!/^\d{9,18}$/.test(acct)) {
+          return res.status(400).json({ error: 'Enter a valid bank account number (9–18 digits).' });
+        }
+        c.bankAccount = acct;
+      }
+      if (typeof b.ifscCode === 'string' && b.ifscCode.trim()) {
+        const ifsc = b.ifscCode.trim().toUpperCase();
+        if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
+          return res.status(400).json({ error: 'Enter a valid 11-character IFSC code (e.g. SBIN0001234).' });
+        }
+        c.ifscCode = ifsc;
+      }
+      if (typeof b.upiId === 'string' && b.upiId.trim()) {
+        const upi = b.upiId.trim();
+        if (!/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/.test(upi)) {
+          return res.status(400).json({ error: 'Enter a valid UPI ID (e.g. name@upi).' });
+        }
+        c.upiId = upi;
+      }
       if (typeof b.bio === 'string') c.bio = asStr(b.bio, 600).trim();
       if (typeof b.city === 'string') c.city = asStr(b.city, 60).trim();
       if (typeof b.locality === 'string') c.locality = asStr(b.locality, 80).trim();

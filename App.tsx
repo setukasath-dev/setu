@@ -1510,7 +1510,7 @@ function AppContent() {
                   </View>
                 );
               })()}
-              {currentUser?.name && !isCompactPhone && (
+              {currentUser?.name && isTabletOrDesktop && (
                 <Text style={{ fontSize: 13, fontWeight: '700', color: themeColors.textSecondary, flexShrink: 1 }} numberOfLines={1}>
                   {currentUser.name}
                 </Text>
