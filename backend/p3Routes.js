@@ -98,11 +98,21 @@ function registerP3Routes(app, deps) {
   function sanitizeContractorPublic(c) {
     const obj = c && typeof c.toObject === 'function' ? c.toObject() : { ...c };
     delete obj.phone;
+    delete obj.contactMobile;
     delete obj.walletBalance;
     delete obj.bankAccount;
     delete obj.ifscCode;
     delete obj.upiId;
     delete obj.accountHolderName;
+    delete obj.aadhaarNumber;
+    delete obj.aadhaarDocRef;
+    delete obj.panNumber;
+    delete obj.panDocUrl;
+    delete obj.dob;
+    delete obj.resumeUrl;
+    delete obj.degreeMarksheetUrl;
+    delete obj.tradeLicenseUrl;
+    delete obj.assessorDocuments;
     return obj;
   }
 
@@ -1302,6 +1312,23 @@ function registerP3Routes(app, deps) {
         measurements: asStr(b.workVolume || '', 160),
         materialNeeds: '',
         photos: [],
+        // Structured Assessor marketplace metadata
+        sector: asStr(b.sector || '', 60).trim(),
+        assignmentType: asStr(b.assignmentType || '', 40).trim(),
+        workMode: ['DISTRICT', 'STATE', 'PAN_INDIA', 'REMOTE'].includes(String(b.workMode || '').toUpperCase())
+          ? String(b.workMode).toUpperCase()
+          : '',
+        state: asStr(b.state || '', 60).trim(),
+        startDate: /^\d{4}-\d{2}-\d{2}$/.test(String(b.startDate || '').trim()) ? String(b.startDate).trim() : '',
+        endDate: /^\d{4}-\d{2}-\d{2}$/.test(String(b.endDate || '').trim()) ? String(b.endDate).trim() : '',
+        assessmentFee: b.assessmentFee !== undefined && b.assessmentFee !== null && Number(b.assessmentFee) > 0 ? Math.round(Number(b.assessmentFee)) : null,
+        taDaPolicy: asStr(b.taDaPolicy || '', 240).trim(),
+        travelRequired: Boolean(b.travelRequired),
+        accommodationProvided: Boolean(b.accommodationProvided),
+        paymentTerms: asStr(b.paymentTerms || '', 240).trim(),
+        qualificationRequired: asStr(b.qualificationRequired || '', 160).trim(),
+        minExperienceYears: Math.max(0, Math.round(Number(b.minExperienceYears) || 0)),
+        assignmentScope: asStr(b.assignmentScope || '', 800).trim(),
         status: 'OPEN',
         isDemo: false,
         createdAt: new Date().toISOString(),

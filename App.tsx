@@ -21,6 +21,9 @@ const ContractorDashboard = React.lazy(() =>
 const VendorDashboard = React.lazy(() =>
   import('./src/screens/VendorDashboard').then((m) => ({ default: m.VendorDashboard }))
 );
+const AssessorHub = React.lazy(() =>
+  import('./src/screens/AssessorHub').then((m) => ({ default: m.AssessorHub }))
+);
 const AdminDashboard = React.lazy(() =>
   import('./src/screens/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
 );
@@ -1828,6 +1831,25 @@ function AppContent() {
               </View>
             );
           }
+          const isAssessorActive =
+            String(matchedPro.partnerTier || currentUser?.partnerTier || '').toUpperCase() !== 'TURNKEY_CONTRACTOR' &&
+            (String(matchedPro.category || '').toLowerCase() === 'audit_assessment' ||
+              String(matchedPro.mainCategory || '').toLowerCase().includes('audit_assessment') ||
+              String(matchedPro.subCategory || '').toLowerCase().includes('assessor') ||
+              String(matchedPro.specialtyHindi || '').toLowerCase().includes('assessor') ||
+              String(matchedPro.specialtyHindi || '').includes('असेसर'));
+          if (isAssessorActive) {
+            return (
+              <React.Suspense fallback={null}>
+                <AssessorHub
+                  contractor={matchedPro}
+                  language={language}
+                  onUpdateContractorProfile={handleUpdateContractorProfile}
+                  onOpenAiHelper={handleOpenPartnerAi}
+                />
+              </React.Suspense>
+            );
+          }
           return (
             <React.Suspense fallback={null}>
               <ContractorDashboard
@@ -1883,8 +1905,15 @@ function AppContent() {
         />
       )}
 
-      {/* Partner-Dedicated Floating SETU AI Assistant (Only helper partners need!) */}
-      {(currentRole === 'CONTRACTOR' || currentRole === 'VENDOR') && (
+      {/* Partner-Dedicated Floating SETU AI Assistant (hidden on AssessorHub to avoid overlapping bottom nav) */}
+      {(currentRole === 'VENDOR' ||
+        (currentRole === 'CONTRACTOR' &&
+          !(
+            String(ownContractorProfile?.partnerTier || currentUser?.partnerTier || '').toUpperCase() !== 'TURNKEY_CONTRACTOR' &&
+            (String(ownContractorProfile?.category || '').toLowerCase() === 'audit_assessment' ||
+              String(ownContractorProfile?.specialtyHindi || '').toLowerCase().includes('assessor') ||
+              String(ownContractorProfile?.specialtyHindi || '').includes('असेसर'))
+          ))) && (
         <TouchableOpacity
           accessibilityRole="button"
           accessibilityLabel="Open SETU AI Assistant"

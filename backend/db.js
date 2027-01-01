@@ -30,6 +30,7 @@ const Message = require('./models/Message');
 const SupportTicket = require('./models/SupportTicket');
 const AdminAudit = require('./models/AdminAudit');
 const PlatformConfig = require('./models/PlatformConfig');
+const AssessorAssignment = require('./models/AssessorAssignment');
 
 const DB_FILE = path.join(__dirname, 'database.json');
 
@@ -201,7 +202,7 @@ function getDbStatus(options = {}) {
       modelsLoaded: [
         'User', 'Contractor', 'Material', 'Booking', 'KycApplication', 'Dispute',
         'Notification', 'AiKnowledge', 'Supplier', 'JobPost', 'Bid', 'SupplyOrder',
-        'Review', 'Message', 'SupportTicket', 'AdminAudit', 'PlatformConfig',
+        'Review', 'Message', 'SupportTicket', 'AdminAudit', 'PlatformConfig', 'AssessorAssignment',
       ],
     };
   }
@@ -230,5 +231,6 @@ module.exports = {
     SupportTicket,
     AdminAudit,
     PlatformConfig,
+    AssessorAssignment,
   },
 };

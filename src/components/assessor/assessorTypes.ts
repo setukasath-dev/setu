@@ -1,0 +1,381 @@
+import { JobPostItem } from '../../data/mockData';
+import { Language } from '../../i18n/translations';
+
+export type AssessorTabId = 'DASHBOARD' | 'MARKETPLACE' | 'ASSIGNMENTS' | 'PAYMENTS' | 'PROFILE';
+
+export type AssignmentStatus =
+  | 'APPLIED'
+  | 'SHORTLISTED'
+  | 'ASSIGNED'
+  | 'ACCEPTED'
+  | 'IN_PROGRESS'
+  | 'SUBMITTED'
+  | 'UNDER_REVIEW'
+  | 'REVISION_REQUESTED'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export type DocStatus = 'UPLOADED' | 'PENDING' | 'VERIFIED' | 'REJECTED' | 'EXPIRED';
+export type WorkMode = 'DISTRICT' | 'STATE' | 'PAN_INDIA' | 'REMOTE';
+
+export interface AssessorQualification {
+  id: string;
+  degree: string;
+  institution: string;
+  year: string;
+  specialization: string;
+}
+
+export interface AssessorCertification {
+  id: string;
+  name: string;
+  issuer: string;
+  certNumber: string;
+  expiryDate: string;
+}
+
+export interface AssessorWorkExperience {
+  id: string;
+  projectTitle: string;
+  organization: string;
+  sector: string;
+  role: string;
+  duration: string;
+  summary: string;
+}
+
+export interface AssessorDocumentItem {
+  id: string;
+  docType: 'AADHAAR' | 'PAN' | 'DEGREE' | 'MARKSHEET' | 'RESUME' | 'CERTIFICATION' | 'PORTFOLIO' | 'OTHER';
+  title: string;
+  fileName: string;
+  status: DocStatus;
+  expiryDate: string;
+  reviewerNote: string;
+  uploadedAt: string;
+  hasFile: boolean;
+}
+
+export interface AssessorOwnerProfile {
+  id: string;
+  name: string;
+  category: string;
+  subCategory: string;
+  specialtyHindi: string;
+  avatar: string;
+  bio: string;
+  city: string;
+  locality: string;
+  state: string;
+  preferredWorkScope: string;
+  workModes: string[];
+  experienceYears: number;
+  available: boolean;
+  verified: boolean;
+  moderationStatus: string;
+  rating: number;
+  reviewsCount: number;
+  jobsCompleted: number;
+  qualification: string;
+  qualifications: AssessorQualification[];
+  certifications: AssessorCertification[];
+  sectors: string[];
+  skills: string[];
+  projects: string;
+  workExperience: AssessorWorkExperience[];
+  portfolioPhotos: { id: string; title: string; imageUrl: string; date?: string }[];
+  resumeUrl: string;
+  panMasked: string;
+  aadhaarMasked: string;
+  hasDob: boolean;
+  hasBankOrUpi: boolean;
+  assessorDocuments: AssessorDocumentItem[];
+  legacyDocs: {
+    hasResume: boolean;
+    hasPan: boolean;
+    hasAadhaar: boolean;
+    hasDegree: boolean;
+  };
+}
+
+export interface AssessorAssignment {
+  id: string;
+  customId?: string;
+  jobId: string;
+  jobTitle: string;
+  clientName: string;
+  sector: string;
+  assignmentType: string;
+  workMode: WorkMode;
+  city: string;
+  state: string;
+  location: string;
+  startDate: string;
+  endDate: string;
+  assessorId: string;
+  assessorName: string;
+  status: AssignmentStatus;
+  assessmentFee: number;
+  taDaPolicy: string;
+  taDaClaimed: number;
+  taDaApproved: number;
+  travelRequired: boolean;
+  accommodationProvided: boolean;
+  paymentTerms: string;
+  assignmentScope: string;
+  deductions: { label: string; amount: number }[];
+  netPayable: number;
+  applicationNote: string;
+  proposedFee: number | null;
+  checkIn: { lat: number; lng: number; address?: string; timestamp: string } | null;
+  checkOut: { lat: number; lng: number; address?: string; timestamp: string } | null;
+  evidence: { id: string; fileRef: string; fileName: string; label: string; kind: string; lat?: number | null; lng?: number | null; uploadedAt: string }[];
+  reportSummary: string;
+  reportFileRef: string;
+  reportFileName: string;
+  revisionNotes: string;
+  submittedAt: string;
+  completedAt: string;
+  paymentStatus: 'NOT_DUE' | 'PENDING_APPROVAL' | 'APPROVED' | 'VERIFIED_DISBURSED' | 'REJECTED' | 'ON_HOLD';
+  paymentRail: string;
+  paymentVerificationRef: string;
+  paymentApprovedAt: string;
+  paymentVerifiedAt: string;
+  timeline: { status: string; label: string; note?: string; actorRole: string; timestamp: string }[];
+}
+
+export interface AssessorPaymentsData {
+  gatewayIntegrated: boolean;
+  gatewayNotice: string;
+  summary: {
+    totalEarned: number;
+    pendingSettlement: number;
+    reimbursementsClaimed: number;
+    reimbursementsApproved: number;
+    totalDeductions: number;
+  };
+  transactions: {
+    assignmentId: string;
+    jobTitle: string;
+    clientName: string;
+    assignmentStatus: AssignmentStatus;
+    assessmentFee: number;
+    taDaClaimed: number;
+    taDaApproved: number;
+    deductions: { label: string; amount: number }[];
+    deductionsTotal: number;
+    netPayable: number;
+    paymentStatus: string;
+    paymentRail: string;
+    paymentVerificationRef: string;
+    paymentApprovedAt: string;
+    paymentVerifiedAt: string;
+    completedAt: string;
+  }[];
+}
+
+export const ASSESSOR_PALETTE = {
+  navy: '#0F172A',
+  navySoft: '#1E293B',
+  indigo: '#4F46E5',
+  indigoSoft: '#EEF2FF',
+  indigoBorder: '#C7D2FE',
+  white: '#FFFFFF',
+  bg: '#F8FAFC',
+  surfaceAlt: '#F1F5F9',
+  border: '#E2E8F0',
+  text: '#0F172A',
+  textMuted: '#64748B',
+  success: '#047857',
+  successBg: '#ECFDF5',
+  warning: '#B45309',
+  warningBg: '#FFFBEB',
+  danger: '#B91C1C',
+  dangerBg: '#FEF2F2',
+  info: '#1D4ED8',
+  infoBg: '#EFF6FF',
+};
+
+export const ASSESSOR_SECTORS = [
+  'Skill Development',
+  'Education & Accreditation',
+  'Civil & Infrastructure',
+  'Retail & Mystery Audit',
+  'Banking & KYC',
+  'Agriculture & Warehouse',
+  'Healthcare & Safety',
+  'Corporate & ESG',
+];
+
+export const ASSIGNMENT_TYPES = [
+  { id: 'SKILL_ASSESSMENT', en: 'Skill Assessment', hi: 'कौशल मूल्यांकन' },
+  { id: 'QUALITY_AUDIT', en: 'Quality Audit', hi: 'गुणवत्ता ऑडिट' },
+  { id: 'TPI_INSPECTION', en: 'Site / TPI Inspection', hi: 'साइट निरीक्षण' },
+  { id: 'FIELD_SURVEY', en: 'Field Survey', hi: 'फील्ड सर्वे' },
+  { id: 'MYSTERY_AUDIT', en: 'Mystery Audit', hi: 'मिस्ट्री ऑडिट' },
+  { id: 'KYC_VERIFICATION', en: 'KYC Verification', hi: 'KYC सत्यापन' },
+];
+
+export function statusMeta(status: string, isHi: boolean): { label: string; color: string; bg: string } {
+  const map: Record<string, { en: string; hi: string; color: string; bg: string }> = {
+    APPLIED: { en: 'Applied', hi: 'आवेदित', color: '#1D4ED8', bg: '#EFF6FF' },
+    SHORTLISTED: { en: 'Shortlisted', hi: 'शॉर्टलिस्ट', color: '#6D28D9', bg: '#F5F3FF' },
+    ASSIGNED: { en: 'Assigned', hi: 'आवंटित', color: '#4F46E5', bg: '#EEF2FF' },
+    ACCEPTED: { en: 'Accepted', hi: 'स्वीकृत', color: '#0369A1', bg: '#E0F2FE' },
+    IN_PROGRESS: { en: 'In Progress', hi: 'प्रगति पर', color: '#B45309', bg: '#FFFBEB' },
+    SUBMITTED: { en: 'Submitted', hi: 'जमा', color: '#4338CA', bg: '#EEF2FF' },
+    UNDER_REVIEW: { en: 'Under Review', hi: 'समीक्षाधीन', color: '#9333EA', bg: '#FAF5FF' },
+    REVISION_REQUESTED: { en: 'Revision Needed', hi: 'संशोधन आवश्यक', color: '#C2410C', bg: '#FFF7ED' },
+    COMPLETED: { en: 'Completed', hi: 'पूर्ण', color: '#047857', bg: '#ECFDF5' },
+    CANCELLED: { en: 'Cancelled', hi: 'रद्द', color: '#B91C1C', bg: '#FEF2F2' },
+    UPLOADED: { en: 'Uploaded', hi: 'अपलोड किया गया', color: '#1D4ED8', bg: '#EFF6FF' },
+    PENDING: { en: 'Pending', hi: 'लंबित', color: '#B45309', bg: '#FFFBEB' },
+    VERIFIED: { en: 'Verified', hi: 'सत्यापित', color: '#047857', bg: '#ECFDF5' },
+    REJECTED: { en: 'Rejected', hi: 'अस्वीकृत', color: '#B91C1C', bg: '#FEF2F2' },
+    EXPIRED: { en: 'Expired', hi: 'समाप्त', color: '#64748B', bg: '#F1F5F9' },
+    NOT_DUE: { en: 'Not Due', hi: 'देय नहीं', color: '#64748B', bg: '#F1F5F9' },
+    PENDING_APPROVAL: { en: 'Pending Approval', hi: 'स्वीकृति लंबित', color: '#B45309', bg: '#FFFBEB' },
+    APPROVED: { en: 'Approved', hi: 'स्वीकृत', color: '#1D4ED8', bg: '#EFF6FF' },
+    VERIFIED_DISBURSED: { en: 'Verified & Paid', hi: 'सत्यापित भुगतान', color: '#047857', bg: '#ECFDF5' },
+    ON_HOLD: { en: 'On Hold', hi: 'रोक पर', color: '#C2410C', bg: '#FFF7ED' },
+  };
+  const m = map[status] || { en: status.replace(/_/g, ' '), hi: status, color: '#475569', bg: '#F1F5F9' };
+  return { label: isHi ? m.hi : m.en, color: m.color, bg: m.bg };
+}
+
+export function workModeLabel(mode: string, isHi: boolean): string {
+  const k = String(mode || '').toUpperCase();
+  if (k === 'PAN_INDIA' || k === 'INDIA') return isHi ? 'पूरे भारत में' : 'PAN India';
+  if (k === 'STATE') return isHi ? 'राज्य स्तर' : 'State';
+  if (k === 'REMOTE') return isHi ? 'रिमोट' : 'Remote';
+  return isHi ? 'जिला स्तर' : 'District';
+}
+
+export function computeProfileCompletion(p: AssessorOwnerProfile | null): { percent: number; missing: string[] } {
+  if (!p) return { percent: 0, missing: ['profile'] };
+  const checks: { ok: boolean; label: string }[] = [
+    { ok: Boolean(p.name && p.city), label: 'Basic Info' },
+    { ok: Boolean(p.qualification || p.qualifications.length > 0), label: 'Qualification' },
+    { ok: p.experienceYears > 0 || p.workExperience.length > 0, label: 'Experience' },
+    { ok: p.sectors.length > 0, label: 'Sectors' },
+    { ok: p.skills.length > 0, label: 'Skills' },
+    { ok: Boolean(p.legacyDocs.hasResume || p.assessorDocuments.some((d) => d.docType === 'RESUME')), label: 'Resume' },
+    { ok: Boolean(p.legacyDocs.hasAadhaar || p.assessorDocuments.some((d) => d.docType === 'AADHAAR')), label: 'Aadhaar' },
+    { ok: Boolean(p.legacyDocs.hasPan || p.assessorDocuments.some((d) => d.docType === 'PAN')), label: 'PAN' },
+    { ok: Boolean(p.legacyDocs.hasDegree || p.assessorDocuments.some((d) => d.docType === 'DEGREE' || d.docType === 'MARKSHEET')), label: 'Degree' },
+    { ok: p.hasBankOrUpi, label: 'Payout' },
+  ];
+  const done = checks.filter((c) => c.ok).length;
+  return {
+    percent: Math.round((done / checks.length) * 100),
+    missing: checks.filter((c) => !c.ok).map((c) => c.label),
+  };
+}
+
+export function checkDateOverlap(aStart?: string, aEnd?: string, bStart?: string, bEnd?: string): boolean {
+  if (!aStart || !bStart || !/^\d{4}-\d{2}-\d{2}$/.test(aStart) || !/^\d{4}-\d{2}-\d{2}$/.test(bStart)) return false;
+  const e1 = aEnd && /^\d{4}-\d{2}-\d{2}$/.test(aEnd) && aEnd >= aStart ? aEnd : aStart;
+  const e2 = bEnd && /^\d{4}-\d{2}-\d{2}$/.test(bEnd) && bEnd >= bStart ? bEnd : bStart;
+  return aStart <= e2 && bStart <= e1;
+}
+
+export function isAssessorJob(job: JobPostItem): boolean {
+  const hay = `${job.category || ''} ${job.subCategory || ''} ${job.projectDomainId || ''} ${(job as any).sector || ''} ${job.title || ''} ${(job.requiredSkills || []).join(' ')}`.toLowerCase();
+  return /audit|assess|survey|tpi|mystery|kyc|verifier|quality/.test(hay);
+}
+
+export interface JobMatchResult {
+  eligible: boolean;
+  score: number;
+  reasons: string[];
+  gaps: string[];
+}
+
+export function evaluateAssessorJobMatch(job: JobPostItem & Record<string, any>, profile: AssessorOwnerProfile, isHi: boolean): JobMatchResult {
+  const reasons: string[] = [];
+  const gaps: string[] = [];
+  let score = 0;
+
+  // 1. Category / Sector alignment
+  const jobText = `${job.category || ''} ${job.sector || ''} ${job.title || ''} ${(job.requiredSkills || []).join(' ')}`.toLowerCase();
+  const profileSectors = profile.sectors.map((s) => s.toLowerCase());
+  const sectorMatch =
+    (job.sector && profileSectors.some((s) => job.sector.toLowerCase().includes(s) || s.includes(job.sector.toLowerCase()))) ||
+    /audit|assess|survey|tpi|mystery|kyc/.test(jobText);
+  if (sectorMatch) {
+    score += 30;
+    reasons.push(isHi ? 'श्रेणी/सेक्टर मेल खाता है' : 'Matches your audit sector');
+  } else {
+    gaps.push(isHi ? 'भिन्न सेक्टर' : 'Different sector');
+  }
+
+  // 2. Work Location & Mode
+  const jMode = String(job.workMode || 'DISTRICT').toUpperCase();
+  const pScope = String(profile.preferredWorkScope || 'DISTRICT').toUpperCase();
+  const pModes = new Set((profile.workModes || []).map((m) => m.toUpperCase()));
+  const pCity = (profile.city || '').toLowerCase().trim();
+  const jCity = (job.city || '').toLowerCase().trim();
+  const pState = (profile.state || '').toLowerCase().trim();
+  const jState = (job.state || '').toLowerCase().trim();
+
+  const canWorkAnywhere = pScope === 'PAN_INDIA' || pScope === 'INDIA' || pModes.has('PAN_INDIA');
+  const cityMatch = Boolean(pCity && jCity && (jCity.includes(pCity) || pCity.includes(jCity)));
+  const stateMatch = Boolean(pState && jState && jState.includes(pState));
+
+  if (jMode === 'REMOTE' && (pModes.has('REMOTE') || canWorkAnywhere)) {
+    score += 25;
+    reasons.push(isHi ? 'रिमोट कार्य उपयुक्त' : 'Remote preference matched');
+  } else if (cityMatch) {
+    score += 25;
+    reasons.push(isHi ? `आपके शहर (${profile.city}) में` : `Located in ${profile.city}`);
+  } else if (canWorkAnywhere) {
+    score += 22;
+    reasons.push(isHi ? 'पूरे भारत के लिए उपलब्ध' : 'PAN India preference matched');
+  } else if (jCity.includes('all india')) {
+    score += 22;
+    reasons.push(isHi ? 'अखिल भारतीय असाइनमेंट' : 'Open PAN India assignment');
+  } else if (stateMatch && (pScope === 'STATE' || pModes.has('STATE'))) {
+    score += 20;
+    reasons.push(isHi ? `आपके राज्य (${profile.state}) में` : `Located in ${profile.state}`);
+  } else {
+    gaps.push(isHi ? `स्थान अंतर (${job.city || 'अन्य'})` : `Location outside preference (${job.city || 'Other'})`);
+  }
+
+  // 3. Experience check
+  const reqExp = Number(job.minExperienceYears) || 0;
+  if (reqExp <= 0 || profile.experienceYears >= reqExp) {
+    score += 20;
+    if (reqExp > 0) reasons.push(isHi ? `${profile.experienceYears} वर्ष अनुभव (आवश्यक: ${reqExp})` : `${profile.experienceYears} yrs meets ${reqExp}+ requirement`);
+    else reasons.push(isHi ? 'अनुभव सीमा नहीं' : 'Open to your experience level');
+  } else {
+    gaps.push(isHi ? `${reqExp}+ वर्ष अनुभव आवश्यक` : `Requires ${reqExp}+ yrs experience`);
+  }
+
+  // 4. Qualification check
+  const reqQual = String(job.qualificationRequired || '').trim().toLowerCase();
+  const userQuals = `${profile.qualification} ${profile.qualifications.map((q) => q.degree).join(' ')}`.toLowerCase();
+  if (!reqQual) {
+    score += 15;
+  } else if (reqQual.split(/[,/]/).some((part) => part.trim() && userQuals.includes(part.trim()))) {
+    score += 15;
+    reasons.push(isHi ? `योग्यता मेल (${job.qualificationRequired})` : `Meets qualification: ${job.qualificationRequired}`);
+  } else {
+    gaps.push(isHi ? `योग्यता: ${job.qualificationRequired}` : `Preferred qualification: ${job.qualificationRequired}`);
+  }
+
+  // 5. Verification bonus
+  if (profile.verified) {
+    score += 10;
+    reasons.push(isHi ? 'सत्यापित असेसर प्रोफाइल' : 'Verified assessor status');
+  }
+
+  return { eligible: gaps.length === 0, score: Math.min(100, score), reasons, gaps };
+}
+
+export function isHiLang(language: Language | string | undefined): boolean {
+  return language === 'hi';
+}
+
+export function fmtInr(amount: number): string {
+  return `₹${Math.round(Number(amount) || 0).toLocaleString('en-IN')}`;
+}

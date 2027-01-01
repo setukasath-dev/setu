@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Award,
   Bell,
   Briefcase,
   Building2,
@@ -15,17 +16,22 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  ClipboardList,
   Clock,
   Compass,
+  CreditCard,
   Box,
   Download,
   Eye,
   EyeOff,
+  FileCheck2,
   FileText,
+  Globe,
   Hammer,
   Heart,
   Home,
   Layers,
+  LayoutDashboard,
   Lock,
   LogIn,
   LogOut,
@@ -34,6 +40,7 @@ import {
   Mic,
   MicOff,
   Moon,
+  Navigation,
   Pause,
   Phone,
   Play,
@@ -53,12 +60,15 @@ import {
   Trash2,
   TrendingDown,
   TrendingUp,
+  Upload,
   User,
   Video,
   Volume2,
   VolumeX,
+  Wallet,
   Wrench,
   X,
+  XCircle,
   Zap,
 } from 'lucide-react';
 
@@ -66,6 +76,7 @@ export type SetuIconName =
   | 'alert'
   | 'arrow-left'
   | 'arrow-right'
+  | 'award'
   | 'bell'
   | 'briefcase'
   | 'building'
@@ -76,17 +87,22 @@ export type SetuIconName =
   | 'chevron-down'
   | 'chevron-right'
   | 'chevron-up'
+  | 'clipboard-list'
   | 'clock'
   | 'compass'
+  | 'credit-card'
   | 'cube'
   | 'download'
   | 'eye'
   | 'eye-off'
+  | 'file-check'
   | 'file-text'
+  | 'globe'
   | 'hammer'
   | 'heart'
   | 'home'
   | 'layers'
+  | 'layout-dashboard'
   | 'lock'
   | 'log-in'
   | 'log-out'
@@ -95,6 +111,7 @@ export type SetuIconName =
   | 'mic'
   | 'mic-off'
   | 'moon'
+  | 'navigation'
   | 'pause'
   | 'phone'
   | 'play'
@@ -114,18 +131,22 @@ export type SetuIconName =
   | 'trash'
   | 'trending-down'
   | 'trending-up'
+  | 'upload'
   | 'user'
   | 'video'
   | 'volume'
   | 'volume-x'
+  | 'wallet'
   | 'wrench'
   | 'x'
+  | 'x-circle'
   | 'zap';
 
 const WEB_ICONS: Record<SetuIconName, React.ComponentType<any>> = {
   alert: AlertTriangle,
   'arrow-left': ArrowLeft,
   'arrow-right': ArrowRight,
+  award: Award,
   bell: Bell,
   briefcase: Briefcase,
   building: Building2,
@@ -136,17 +157,22 @@ const WEB_ICONS: Record<SetuIconName, React.ComponentType<any>> = {
   'chevron-down': ChevronDown,
   'chevron-right': ChevronRight,
   'chevron-up': ChevronUp,
+  'clipboard-list': ClipboardList,
   clock: Clock,
   compass: Compass,
+  'credit-card': CreditCard,
   cube: Box,
   download: Download,
   eye: Eye,
   'eye-off': EyeOff,
+  'file-check': FileCheck2,
   'file-text': FileText,
+  globe: Globe,
   hammer: Hammer,
   heart: Heart,
   home: Home,
   layers: Layers,
+  'layout-dashboard': LayoutDashboard,
   lock: Lock,
   'log-in': LogIn,
   'log-out': LogOut,
@@ -155,6 +181,7 @@ const WEB_ICONS: Record<SetuIconName, React.ComponentType<any>> = {
   mic: Mic,
   'mic-off': MicOff,
   moon: Moon,
+  navigation: Navigation,
   pause: Pause,
   phone: Phone,
   play: Play,
@@ -174,12 +201,15 @@ const WEB_ICONS: Record<SetuIconName, React.ComponentType<any>> = {
   trash: Trash2,
   'trending-down': TrendingDown,
   'trending-up': TrendingUp,
+  upload: Upload,
   user: User,
   video: Video,
   volume: Volume2,
   'volume-x': VolumeX,
+  wallet: Wallet,
   wrench: Wrench,
   x: X,
+  'x-circle': XCircle,
   zap: Zap,
 };
 
@@ -187,6 +217,7 @@ const NATIVE_FEATHER_FALLBACK: Record<SetuIconName, string> = {
   alert: 'alert-triangle',
   'arrow-left': 'arrow-left',
   'arrow-right': 'arrow-right',
+  award: 'award',
   bell: 'bell',
   briefcase: 'briefcase',
   building: 'layers',
@@ -197,17 +228,22 @@ const NATIVE_FEATHER_FALLBACK: Record<SetuIconName, string> = {
   'chevron-down': 'chevron-down',
   'chevron-right': 'chevron-right',
   'chevron-up': 'chevron-up',
+  'clipboard-list': 'list',
   clock: 'clock',
   compass: 'compass',
+  'credit-card': 'credit-card',
   cube: 'box',
   download: 'download',
   eye: 'eye',
   'eye-off': 'eye-off',
+  'file-check': 'file-text',
   'file-text': 'file-text',
+  globe: 'globe',
   hammer: 'tool',
   heart: 'heart',
   home: 'home',
   layers: 'layers',
+  'layout-dashboard': 'grid',
   lock: 'lock',
   'log-in': 'log-in',
   'log-out': 'log-out',
@@ -216,6 +252,7 @@ const NATIVE_FEATHER_FALLBACK: Record<SetuIconName, string> = {
   mic: 'mic',
   'mic-off': 'mic-off',
   moon: 'moon',
+  navigation: 'navigation',
   pause: 'pause',
   phone: 'phone',
   play: 'play',
@@ -235,12 +272,15 @@ const NATIVE_FEATHER_FALLBACK: Record<SetuIconName, string> = {
   trash: 'trash-2',
   'trending-down': 'trending-down',
   'trending-up': 'trending-up',
+  upload: 'upload',
   user: 'user',
   video: 'video',
   volume: 'volume-2',
   'volume-x': 'volume-x',
+  wallet: 'credit-card',
   wrench: 'tool',
   x: 'x',
+  'x-circle': 'x-circle',
   zap: 'zap',
 };
 

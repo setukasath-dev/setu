@@ -2273,4 +2273,106 @@ export const ApiService = {
       body: JSON.stringify({ config }),
     }, 15000);
   },
+
+  // Dedicated SETU Assessor Hub APIs
+  getAssessorProfile: async () => {
+    return ApiService.requestJson('/assessor/profile', { headers: ApiService.getHeaders() });
+  },
+
+  updateAssessorProfile: async (payload: Record<string, any>) => {
+    return ApiService.requestJson('/assessor/profile', {
+      method: 'PUT',
+      headers: ApiService.getHeaders(),
+      body: JSON.stringify(payload),
+    }, 15000);
+  },
+
+  getAssessorAssignments: async (status?: string) => {
+    const q = status ? `?status=${encodeURIComponent(status)}` : '';
+    return ApiService.requestJson(`/assessor/assignments${q}`, { headers: ApiService.getHeaders() });
+  },
+
+  applyAssessorAssignment: async (payload: { jobId: string; applicationNote?: string; proposedFee?: number | null }) => {
+    return ApiService.requestJson('/assessor/assignments/apply', {
+      method: 'POST',
+      headers: ApiService.getHeaders(),
+      body: JSON.stringify(payload),
+    }, 15000);
+  },
+
+  transitionAssessorAssignment: async (
+    assignmentId: string,
+    payload: {
+      status: string;
+      note?: string;
+      label?: string;
+      reportSummary?: string;
+      reportFileRef?: string;
+      reportFileName?: string;
+      checkIn?: { lat: number; lng: number; accuracyMeters?: number | null; address?: string };
+      checkOut?: { lat: number; lng: number; accuracyMeters?: number | null; address?: string };
+    }
+  ) => {
+    return ApiService.requestJson(`/assessor/assignments/${encodeURIComponent(assignmentId)}/transition`, {
+      method: 'POST',
+      headers: ApiService.getHeaders(),
+      body: JSON.stringify(payload),
+    }, 15000);
+  },
+
+  addAssessorEvidence: async (
+    assignmentId: string,
+    payload: { fileRef: string; fileName?: string; label?: string; kind?: string; lat?: number | null; lng?: number | null }
+  ) => {
+    return ApiService.requestJson(`/assessor/assignments/${encodeURIComponent(assignmentId)}/evidence`, {
+      method: 'POST',
+      headers: ApiService.getHeaders(),
+      body: JSON.stringify(payload),
+    }, 15000);
+  },
+
+  submitAssessorTadaClaim: async (assignmentId: string, payload: { amount: number; note?: string }) => {
+    return ApiService.requestJson(`/assessor/assignments/${encodeURIComponent(assignmentId)}/tada-claim`, {
+      method: 'POST',
+      headers: ApiService.getHeaders(),
+      body: JSON.stringify(payload),
+    }, 15000);
+  },
+
+  getAssessorPayments: async () => {
+    return ApiService.requestJson('/assessor/payments', { headers: ApiService.getHeaders() });
+  },
+
+  verifyAssessorPaymentAdmin: async (
+    assignmentId: string,
+    payload: {
+      paymentStatus: string;
+      paymentVerificationRef?: string;
+      taDaApproved?: number;
+      deductions?: { label: string; amount: number }[];
+      paymentNote?: string;
+    }
+  ) => {
+    return ApiService.requestJson(`/assessor/assignments/${encodeURIComponent(assignmentId)}/payment-verify`, {
+      method: 'POST',
+      headers: ApiService.getHeaders(),
+      body: JSON.stringify(payload),
+    }, 15000);
+  },
+
+  updateAdminAssessorDocStatus: async (
+    contractorId: string,
+    docId: string,
+    payload: { status: string; reviewerNote?: string }
+  ) => {
+    return ApiService.requestJson(
+      `/admin/assessor/${encodeURIComponent(contractorId)}/documents/${encodeURIComponent(docId)}/status`,
+      {
+        method: 'POST',
+        headers: ApiService.getHeaders(),
+        body: JSON.stringify(payload),
+      },
+      15000
+    );
+  },
 };

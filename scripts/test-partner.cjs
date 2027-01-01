@@ -512,6 +512,200 @@ test('7. Public /api/health hides DB hostname and REQUIRE_OTP_FOR_PARTNER_REGIST
     const nonAssessorJson = await nonAssessorNoRate.json();
     assert.equal(nonAssessorNoRate.status, 400, 'Non-assessor trades MUST still require rate card');
     assert.match(String(nonAssessorJson.error || ''), /दर|rate/i, `expected rate error, got: ${JSON.stringify(nonAssessorJson)}`);
+
+    // === ASSESSOR HUB END-TO-END SECURITY, LIFECYCLE, OVERLAP & PAYMENT VERIFICATION ===
+    const assessorTok = assessorJson.token;
+    const assessorId = assessorJson.contractor?.customId || assessorJson.contractor?.id;
+
+    // 1. Approve assessor so public endpoint check tests an APPROVED profile
+    const dbPub = JSON.parse(fs.readFileSync(tmpDb, 'utf8'));
+    const cPub = dbPub.contractors.find((x) => (x.customId || x.id) === assessorId);
+    cPub.verified = true;
+    cPub.moderationStatus = 'APPROVED';
+    fs.writeFileSync(tmpDb, JSON.stringify(dbPub));
+
+    // Public /api/contractors MUST NOT leak dob, pan, aadhaar, resume, degree, panDoc, or documents
+    const pubList = await (await fetch(`${base}/api/contractors`)).json();
+    const pubAssessor = (pubList.data || pubList.contractors || []).find((x) => (x.customId || x.id) === assessorId);
+    assert.ok(pubAssessor, 'approved assessor should appear in public list');
+    assert.equal(pubAssessor.dob, undefined, 'DOB must NEVER be exposed publicly');
+    assert.equal(pubAssessor.panNumber, undefined, 'PAN must NEVER be exposed publicly');
+    assert.equal(pubAssessor.aadhaarNumber, undefined, 'Aadhaar must NEVER be exposed publicly');
+    assert.equal(pubAssessor.resumeUrl, undefined, 'resumeUrl must NEVER be exposed publicly');
+    assert.equal(pubAssessor.panDocUrl, undefined, 'panDocUrl must NEVER be exposed publicly');
+    assert.equal(pubAssessor.degreeMarksheetUrl, undefined, 'degreeMarksheetUrl must NEVER be exposed publicly');
+
+    // 2. Owner profile update + document upload (MUST default to PENDING, never self-verified!)
+    const profUp = await (await fetch(`${base}/api/assessor/profile`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({
+        sectors: ['Skill Development', 'Civil & Infrastructure'],
+        skills: ['TPI Audit', 'CAPI Survey'],
+        workModes: ['PAN_INDIA', 'REMOTE'],
+        qualifications: [{ degree: 'B.Tech Civil', institution: 'RGPV', year: '2019', specialization: 'Quality' }],
+        certifications: [{ name: 'ToA Certified Assessor', issuer: 'NSDC', certNumber: 'TOA-101', expiryDate: '2028-06-30' }],
+        workExperience: [{ projectTitle: 'PMKVY Center Audit', organization: 'NSDC Partner', sector: 'Skill Development', duration: '6 months', summary: 'Audited 18 centers' }],
+        newDocument: { docType: 'CERTIFICATION', title: 'ToA Certificate', fileRef: 'setu_toa_1.pdf', fileName: 'toa.pdf', expiryDate: '2028-06-30' },
+      }),
+    })).json();
+    assert.equal(profUp.success, true);
+    assert.equal(profUp.profile.qualifications.length, 1);
+    assert.equal(profUp.profile.assessorDocuments[0].status, 'PENDING', 'assessor cannot self-verify document');
+    assert.equal(profUp.profile.panMasked, 'XXXXXX234F', 'owner sees masked PAN only');
+
+    // 3. Admin posts two overlapping Assessor assignments with full commercial disclosures
+    const job1 = (await (await fetch(`${base}/api/admin/jobs/official`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({
+        title: 'Skill Center Audit Bhopal',
+        category: 'audit_assessment',
+        sector: 'Skill Development',
+        assignmentType: 'SKILL_ASSESSMENT',
+        workMode: 'DISTRICT',
+        city: 'Bhopal',
+        state: 'Madhya Pradesh',
+        startDate: '2027-02-10',
+        endDate: '2027-02-12',
+        assessmentFee: 3500,
+        taDaPolicy: 'Actual travel + ₹600/day DA',
+        travelRequired: true,
+        accommodationProvided: true,
+        paymentTerms: 'Within 7 working days post verification',
+        qualificationRequired: 'B.Tech',
+        minExperienceYears: 2,
+      }),
+    })).json()).job;
+
+    const job2 = (await (await fetch(`${base}/api/admin/jobs/official`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({
+        title: 'Overlapping Audit Indore',
+        category: 'audit_assessment',
+        sector: 'Skill Development',
+        workMode: 'STATE',
+        city: 'Indore',
+        state: 'Madhya Pradesh',
+        startDate: '2027-02-11',
+        endDate: '2027-02-13',
+        assessmentFee: 4000,
+      }),
+    })).json()).job;
+
+    // 4. Full lifecycle: APPLIED -> SHORTLISTED -> ASSIGNED -> ACCEPTED
+    const appRes = await (await fetch(`${base}/api/assessor/assignments/apply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({ jobId: job1.id, applicationNote: 'Available with ToA cert' }),
+    })).json();
+    assert.equal(appRes.success, true);
+    const asgId = appRes.assignment.id;
+
+    await fetch(`${base}/api/assessor/assignments/${asgId}/transition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({ status: 'SHORTLISTED' }),
+    });
+    await fetch(`${base}/api/assessor/assignments/${asgId}/transition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({ status: 'ASSIGNED' }),
+    });
+    const accRes = await (await fetch(`${base}/api/assessor/assignments/${asgId}/transition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({ status: 'ACCEPTED' }),
+    })).json();
+    assert.equal(accRes.assignment.status, 'ACCEPTED');
+
+    // 5. Overlapping assignment application MUST return 409!
+    const overlapRes = await fetch(`${base}/api/assessor/assignments/apply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({ jobId: job2.id }),
+    });
+    assert.equal(overlapRes.status, 409, 'overlapping assignment must be blocked with 409');
+
+    // 6. Check-in requires valid GPS -> IN_PROGRESS -> evidence -> TA/DA -> SUBMITTED -> UNDER_REVIEW -> REVISION_REQUESTED -> SUBMITTED -> COMPLETED
+    const noGpsRes = await fetch(`${base}/api/assessor/assignments/${asgId}/transition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({ status: 'IN_PROGRESS' }),
+    });
+    assert.equal(noGpsRes.status, 400, 'IN_PROGRESS must require GPS check-in');
+
+    await fetch(`${base}/api/assessor/assignments/${asgId}/transition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({ status: 'IN_PROGRESS', checkIn: { lat: 23.2599, lng: 77.4126, address: 'Bhopal Center' } }),
+    });
+    await fetch(`${base}/api/assessor/assignments/${asgId}/evidence`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({ fileRef: 'setu_ev_1.jpg', kind: 'PHOTO', lat: 23.2599, lng: 77.4126 }),
+    });
+    await fetch(`${base}/api/assessor/assignments/${asgId}/tada-claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({ amount: 800, note: 'Travel receipt' }),
+    });
+    await fetch(`${base}/api/assessor/assignments/${asgId}/transition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({ status: 'SUBMITTED', reportSummary: 'Verified all lab equipment, attendance, and practical exams.' }),
+    });
+    await fetch(`${base}/api/assessor/assignments/${asgId}/transition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({ status: 'UNDER_REVIEW' }),
+    });
+    await fetch(`${base}/api/assessor/assignments/${asgId}/transition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({ status: 'REVISION_REQUESTED', note: 'Attach attendance sheet photo' }),
+    });
+    await fetch(`${base}/api/assessor/assignments/${asgId}/transition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({ status: 'SUBMITTED', reportSummary: 'Updated report with signed attendance sheet attached.' }),
+    });
+    const compRes = await (await fetch(`${base}/api/assessor/assignments/${asgId}/transition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({ status: 'COMPLETED' }),
+    })).json();
+    assert.equal(compRes.assignment.status, 'COMPLETED');
+    assert.equal(compRes.assignment.paymentStatus, 'PENDING_APPROVAL', 'COMPLETED must NOT auto-release payment');
+
+    // 7. OTP-only payment release MUST be rejected!
+    const otpPayRes = await fetch(`${base}/api/assessor/assignments/${asgId}/payment-verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({ paymentStatus: 'VERIFIED_DISBURSED', otp: '1234' }),
+    });
+    assert.equal(otpPayRes.status, 400, 'OTP-only payment release must be blocked');
+
+    // 8. Admin verifies payment with UTR + TA/DA + deductions -> exact netPayable = 3500 + 700 - 200 = 4000
+    const payOk = await (await fetch(`${base}/api/assessor/assignments/${asgId}/payment-verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({
+        paymentStatus: 'VERIFIED_DISBURSED',
+        paymentVerificationRef: 'UTR123456789',
+        taDaApproved: 700,
+        deductions: [{ label: 'TDS', amount: 200 }],
+      }),
+    })).json();
+    assert.equal(payOk.success, true);
+    const ledger = await (await fetch(`${base}/api/assessor/payments`, {
+      headers: { Authorization: `Bearer ${assessorTok}` },
+    })).json();
+    assert.equal(ledger.gatewayIntegrated, false);
+    assert.equal(ledger.summary.totalEarned, 4000);
+    assert.equal(ledger.summary.reimbursementsApproved, 700);
+    assert.equal(ledger.summary.totalDeductions, 200);
   } finally {
     await new Promise((r) => server.close(r));
     fs.rmSync(tmpDir, { recursive: true, force: true });

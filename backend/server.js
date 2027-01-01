@@ -115,6 +115,7 @@ const {
   seedLocalDemoAccounts,
 } = require('./localDemoAccounts');
 const { registerP3Routes, isDemoRecord } = require('./p3Routes');
+const { registerAssessorRoutes } = require('./assessorRoutes');
 const { sendTransactionalSms, registerAdminExtraRoutes } = require('./adminExtraRoutes');
 const { registerAdminAgentRoutes } = require('./adminAgentRoutes');
 const { scoreSearchMatch, normalizeSearchQuery } = require('../shared/searchNormalizer');
@@ -485,7 +486,8 @@ function emptyDbShape() {
     suppliers: [],
     materials: [],
     bookings: [],
-    jobPosts: [],
+    assessorAssignments: [],
+  jobPosts: [],
     bids: [],
     supplyOrders: [],
     reviews: [],
@@ -3512,7 +3514,7 @@ app.get('/api/contractors', async (req, res) => {
       const rawPage = parseInt(String(req.query.page || '1'), 10);
       const skip = Number.isFinite(rawPage) && rawPage > 1 ? (rawPage - 1) * limit : 0;
       contractors = await models.Contractor.find(query)
-        .select('-phone -contactMobile -idempotencyKey -walletBalance -bankAccount -ifscCode -upiId -accountHolderName -aadhaarNumber -panNumber -tradeLicenseUrl')
+        .select('-phone -contactMobile -idempotencyKey -walletBalance -bankAccount -ifscCode -upiId -accountHolderName -aadhaarNumber -aadhaarDocRef -panNumber -panDocUrl -dob -resumeUrl -degreeMarksheetUrl -tradeLicenseUrl -assessorDocuments -certifications.certNumber')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
@@ -3522,7 +3524,25 @@ app.get('/api/contractors', async (req, res) => {
       const localData = readLocalDb();
       contractors = (localData.contractors || [])
         .filter((c) => c.verified === true && c.moderationStatus !== 'PENDING' && c.moderationStatus !== 'SUSPENDED')
-        .map(({ phone: _p, walletBalance: _w, bankAccount: _b, ifscCode: _i, upiId: _u, accountHolderName: _a, aadhaarNumber: _an, panNumber: _pn, ...pub }) => pub);
+        .map(({
+          phone: _p,
+          contactMobile: _cm,
+          walletBalance: _w,
+          bankAccount: _b,
+          ifscCode: _i,
+          upiId: _u,
+          accountHolderName: _a,
+          aadhaarNumber: _an,
+          aadhaarDocRef: _ad,
+          panNumber: _pn,
+          panDocUrl: _pd,
+          dob: _dob,
+          resumeUrl: _ru,
+          degreeMarksheetUrl: _dm,
+          tradeLicenseUrl: _tl,
+          assessorDocuments: _adocs,
+          ...pub
+        }) => pub);
       if (category && category !== 'all') {
         contractors = contractors.filter(
           (c) =>
@@ -8766,6 +8786,18 @@ const p3Hooks = registerP3Routes(app, {
 if (p3Hooks && typeof p3Hooks.recordAdminAudit === 'function') {
   recordAdminAuditFn = p3Hooks.recordAdminAudit;
 }
+
+registerAssessorRoutes(app, {
+  getDbStatus,
+  models,
+  readLocalDb,
+  writeLocalDb,
+  requireAuth,
+  requireRole,
+  asStr,
+  buildIdQuery,
+  emitNotification,
+});
 
 registerAdminExtraRoutes(app, {
   getDbStatus,
