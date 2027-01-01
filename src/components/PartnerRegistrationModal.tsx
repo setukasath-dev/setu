@@ -180,6 +180,8 @@ interface PartnerRegistrationModalProps {
   visible: boolean;
   initialType?: 'CONTRACTOR' | 'VENDOR';
   initialTier?: PartnerTierType;
+  lockTier?: boolean;
+  prefillUser?: { name?: string; email?: string; phone?: string } | null;
   language?: Language;
   onClose: () => void;
   onRegistrationComplete: (
@@ -191,6 +193,8 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
   visible,
   initialType = 'CONTRACTOR',
   initialTier,
+  lockTier = false,
+  prefillUser,
   language = 'hi',
   onClose,
   onRegistrationComplete,
@@ -232,9 +236,9 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
   } | null>(null);
 
   // STEP 1: Basic Info, Optional Email+Password, Company RoleMode/LegalEntity/Industry & SellerScale
-  const [fullName, setFullName] = useState(initialMatchedDraft?.fullName || '');
-  const [phone, setPhone] = useState(initialMatchedDraft?.phone || '');
-  const [optionalEmail, setOptionalEmail] = useState(initialMatchedDraft?.optionalEmail || '');
+  const [fullName, setFullName] = useState(initialMatchedDraft?.fullName || prefillUser?.name || '');
+  const [phone, setPhone] = useState(initialMatchedDraft?.phone || prefillUser?.phone || '');
+  const [optionalEmail, setOptionalEmail] = useState(initialMatchedDraft?.optionalEmail || prefillUser?.email || '');
   const [optionalPassword, setOptionalPassword] = useState('');
   const [roleMode, setRoleMode] = useState<ContractorRoleMode>(
     (initialMatchedDraft?.roleMode as ContractorRoleMode) || (resolvedIncomingTier === 'TURNKEY_CONTRACTOR' ? 'BOTH' : 'TAKER')
@@ -1411,6 +1415,16 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
         <View style={[styles.container, styles.fullPageInner, { backgroundColor: themeColors.surface }]}>
           {/* Header */}
           <View style={[styles.header, { borderBottomColor: themeColors.cardBorder, backgroundColor: themeColors.surface }]}>
+            {lockTier && (
+              <TouchableOpacity
+                onPress={handleManualClose}
+                style={[styles.closeBtn, { marginRight: 8 }]}
+                accessibilityRole="button"
+                accessibilityLabel="Back to Role Picker"
+              >
+                <SetuIcon name="arrow-left" size={20} color={themeColors.text} />
+              </TouchableOpacity>
+            )}
             <View style={{ flex: 1, paddingRight: 10 }}>
               <Text style={[styles.headerTitle, { color: themeColors.text }]}>
                 {partnerTier === 'TURNKEY_CONTRACTOR'
@@ -1435,7 +1449,8 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
 
           {!submittedSuccessInfo && (
           <>
-          {/* 3-Tier Partner Role Toggle */}
+          {/* 3-Tier Partner Role Toggle — Hidden when user already chose a specific role (lockTier=true) */}
+          {!lockTier && (
           <View style={[styles.typeToggleRow, { backgroundColor: themeColors.surfaceAlt, borderBottomColor: themeColors.cardBorder }]}>
             <TouchableOpacity
               style={[
@@ -1516,6 +1531,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
               </Text>
             </TouchableOpacity>
           </View>
+          )}
 
           {/* Visual 3-Step Pill Stepper (Uber / Rapido / Blinkit style) */}
           <View style={[styles.stepperRow, { backgroundColor: themeColors.surface, borderBottomColor: themeColors.cardBorder }]}>

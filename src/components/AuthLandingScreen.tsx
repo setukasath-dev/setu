@@ -97,7 +97,19 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
 
   const [isSendingOtp, setIsSendingOtp] = useState<boolean>(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState<boolean>(false);
-  const [isFirebaseBusy, setIsFirebaseBusy] = useState<boolean>(false);
+  const [isGoogleBusy, setIsGoogleBusy] = useState<boolean>(false);
+  const [isEmailBusy, setIsEmailBusy] = useState<boolean>(false);
+  const [langConfirmed, setLangConfirmed] = useState<boolean>(() => {
+    if (!isPartnerPortal) return true;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      try {
+        return window.localStorage?.getItem('setu_partner_lang_chosen_v1') === '1';
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  });
   const [verificationToken, setVerificationToken] = useState<string | null>(null);
   const [otpProvider, setOtpProvider] = useState<'BACKEND' | 'FIREBASE'>('BACKEND');
   const [fbConfirmation, setFbConfirmation] = useState<any>(null);
@@ -176,8 +188,8 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
   };
 
   const completeBackendFirebaseExchange = async (fbAuth: FirebaseSignInOutput, phoneOverride?: string) => {
-    const safeRole = backendRoleForTab(activeRoleTab);
-    const safeTier = partnerTierForTab(activeRoleTab);
+    const safeRole = isPartnerPortal ? 'CONTRACTOR' : backendRoleForTab(activeRoleTab);
+    const safeTier = isPartnerPortal ? undefined : partnerTierForTab(activeRoleTab);
     const cleanPhone = (phoneOverride || fbAuth.phone || '').replace(/\D/g, '').slice(-10);
     const data = await ApiService.firebaseAuth({
       idToken: fbAuth.idToken,
@@ -185,9 +197,10 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
       fullName: (name || fbAuth.name || '').trim() || undefined,
       role: safeRole,
       partnerTier: safeTier,
-      tradeOrShop:
-        tradeOrShop.trim() ||
-        (activeRoleTab === 'KARIGAR' ? 'Karigar' : undefined),
+      tradeOrShop: isPartnerPortal
+        ? undefined
+        : tradeOrShop.trim() ||
+          (activeRoleTab === 'KARIGAR' ? 'Karigar' : undefined),
       avatarUrl: fbAuth.avatarUrl || undefined,
     });
 
@@ -214,12 +227,24 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
     );
   };
 
+  const handleConfirmPartnerLanguage = (nextLang: Language) => {
+    onToggleLanguage(nextLang);
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      try {
+        window.localStorage?.setItem('setu_partner_lang_chosen_v1', '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+    setLangConfirmed(true);
+  };
+
   useEffect(() => {
     let mounted = true;
     consumeFirebaseRedirectResult()
       .then(async (fbOut) => {
         if (!mounted || !fbOut) return;
-        setIsFirebaseBusy(true);
+        setIsGoogleBusy(true);
         try {
           await completeBackendFirebaseExchange(fbOut);
         } catch (err: any) {
@@ -228,7 +253,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
             err.message || 'Authentication failed'
           );
         } finally {
-          if (mounted) setIsFirebaseBusy(false);
+          if (mounted) setIsGoogleBusy(false);
         }
       })
       .catch(() => {});
@@ -250,7 +275,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
       });
       return;
     }
-    setIsFirebaseBusy(true);
+    setIsGoogleBusy(true);
     setSmsNotification(null);
     setResetSuccessMsg(null);
     try {
@@ -263,7 +288,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
         mapFirebaseErrorMessage(err, language)
       );
     } finally {
-      setIsFirebaseBusy(false);
+      setIsGoogleBusy(false);
     }
   };
 
@@ -327,7 +352,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
     }
 
     setFieldErrors({});
-    setIsFirebaseBusy(true);
+    setIsEmailBusy(true);
     setSmsNotification(null);
     setResetSuccessMsg(null);
     try {
@@ -345,8 +370,8 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
           password,
           phone: cleanSignupPhone,
           fullName: name.trim(),
-          role: backendRoleForTab(activeRoleTab),
-          partnerTier: partnerTierForTab(activeRoleTab),
+          role: isPartnerPortal ? 'CONTRACTOR' : backendRoleForTab(activeRoleTab),
+          partnerTier: isPartnerPortal ? undefined : partnerTierForTab(activeRoleTab),
         }).catch((err: any) => ({ success: false, error: err?.message }));
         if (directReg && directReg.success && directReg.token && directReg.user) {
           ApiService.setAuthToken(directReg.token);
@@ -378,7 +403,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
         err?.code ? mapFirebaseErrorMessage(err, language) : (err?.message || 'Login failed')
       );
     } finally {
-      setIsFirebaseBusy(false);
+      setIsEmailBusy(false);
     }
   };
 
@@ -395,7 +420,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
       });
       return;
     }
-    setIsFirebaseBusy(true);
+    setIsEmailBusy(true);
     setResetSuccessMsg(null);
     try {
       await sendFirebasePasswordReset(cleanEmail);
@@ -422,12 +447,12 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
         msg
       );
     } finally {
-      setIsFirebaseBusy(false);
+      setIsEmailBusy(false);
     }
   };
 
   const handleConfirmEmailVerified = async () => {
-    setIsFirebaseBusy(true);
+    setIsEmailBusy(true);
     try {
       const verified = await checkCurrentFirebaseEmailVerified();
       if (!verified) {
@@ -450,12 +475,12 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
         mapFirebaseErrorMessage(err, language)
       );
     } finally {
-      setIsFirebaseBusy(false);
+      setIsEmailBusy(false);
     }
   };
 
   const handleResendEmailVerification = async () => {
-    setIsFirebaseBusy(true);
+    setIsEmailBusy(true);
     try {
       await resendCurrentFirebaseVerificationEmail();
       showAppToast(
@@ -473,7 +498,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
         mapFirebaseErrorMessage(err, language)
       );
     } finally {
-      setIsFirebaseBusy(false);
+      setIsEmailBusy(false);
     }
   };
 
@@ -503,7 +528,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
     }
 
     setFieldErrors({});
-    setIsFirebaseBusy(true);
+    setIsGoogleBusy(true);
     try {
       await completeBackendFirebaseExchange(pendingFirebaseAuth, cleanPhone);
     } catch (err: any) {
@@ -512,7 +537,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
         err.message || 'Unable to save details'
       );
     } finally {
-      setIsFirebaseBusy(false);
+      setIsGoogleBusy(false);
     }
   };
 
@@ -778,6 +803,55 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
     </View>
   );
 
+  if (isPartnerPortal && !langConfirmed) {
+    return (
+      <View style={[styles.root, { backgroundColor: colors.bg, justifyContent: 'center', alignItems: 'center', padding: 24 }]}>
+        <View style={{ width: '100%', maxWidth: 400, backgroundColor: colors.surface, borderRadius: 22, padding: 24, borderWidth: 1, borderColor: colors.cardBorder, alignItems: 'center', gap: 16 }}>
+          <View style={{ width: 68, height: 68, borderRadius: 18, overflow: 'hidden' }}>
+            <Image source={logoSource} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+          </View>
+          <View style={{ alignItems: 'center', gap: 4 }}>
+            <Text style={{ fontSize: 20, fontWeight: '900', color: colors.text }}>SETU Partner</Text>
+            <Text style={{ fontSize: 13, color: colors.textMuted, fontWeight: '600' }}>
+              भाषा चुनें • Choose Language
+            </Text>
+          </View>
+          <View style={{ width: '100%', gap: 10 }}>
+            {[
+              { id: 'hi' as const, label: 'हिन्दी', sub: 'Hindi' },
+              { id: 'en' as const, label: 'English', sub: 'Simple English' },
+              { id: 'hinglish' as const, label: 'Hinglish', sub: 'Hindi + English' },
+            ].map((opt) => (
+              <TouchableOpacity
+                key={opt.id}
+                onPress={() => handleConfirmPartnerLanguage(opt.id)}
+                activeOpacity={0.85}
+                style={{
+                  width: '100%',
+                  paddingVertical: 14,
+                  paddingHorizontal: 18,
+                  borderRadius: 14,
+                  backgroundColor: isDark ? '#1E293B' : '#F8FAFC',
+                  borderWidth: 1.5,
+                  borderColor: colors.cardBorder,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <View>
+                  <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>{opt.label}</Text>
+                  <Text style={{ fontSize: 12, color: colors.textMuted }}>{opt.sub}</Text>
+                </View>
+                <SetuIcon name="arrow-right" size={18} color={colors.goldCta} />
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
       {/* Clean Single-Row Top Header */}
@@ -805,23 +879,45 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
             </View>
           </View>
 
-          <TouchableOpacity
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 10,
-              borderWidth: 1,
-              borderColor: colors.cardBorder,
-              backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-            onPress={toggleTheme}
-            activeOpacity={0.82}
-            accessibilityLabel={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          >
-            <SetuIcon name={isDark ? 'sun' : 'moon'} size={16} color={isDark ? '#FBBF24' : '#334155'} />
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {isPartnerPortal && (
+              <TouchableOpacity
+                onPress={() => setLangConfirmed(false)}
+                activeOpacity={0.82}
+                style={{
+                  paddingHorizontal: 10,
+                  height: 36,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: colors.cardBorder,
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '800', color: colors.text }}>
+                  🌐 {language === 'hi' ? 'हिन्दी' : language === 'en' ? 'EN' : 'Hing'}
+                </Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: colors.cardBorder,
+                backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+              onPress={toggleTheme}
+              activeOpacity={0.82}
+              accessibilityLabel={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              <SetuIcon name={isDark ? 'sun' : 'moon'} size={16} color={isDark ? '#FBBF24' : '#334155'} />
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
 
@@ -915,7 +1011,8 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
 
           {/* Right Column: Language Confirmation + Role Selector + Auth Card */}
           <View style={[styles.authRightCol, isSplitDesktop && styles.authRightColDesktop]}>
-            {/* Confirm Preferred Language Right on Login / Welcome */}
+            {/* Language Picker on Consumer / Unified login only (Partner asks Language BEFORE login) */}
+            {!isPartnerPortal && (
             <View
               style={{
                 backgroundColor: colors.surface,
@@ -961,6 +1058,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                 })}
               </View>
             </View>
+            )}
 
             {smsNotification && (
               <View style={styles.smsBanner}>
@@ -976,8 +1074,8 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
               </View>
             )}
 
-            {/* Role Tabs: Hidden on single-purpose Customer App, Partner-only on Partner App, Full 4-tab on Unified Web */}
-            {visibleRoleOptions.length > 1 && (
+            {/* Role Tabs: ONLY shown on Unified 4-tab view (Partner chooses role AFTER login!) */}
+            {!isPartnerPortal && visibleRoleOptions.length > 1 && (
             <View style={styles.roleTabsWrap}>
               <Text style={[styles.roleTabsLabel, { color: colors.textSecondary }]}>
                 {isPartnerPortal
@@ -1024,10 +1122,10 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                       <TouchableOpacity
                         style={styles.googleBtn}
                         onPress={handleGoogleSignIn}
-                        disabled={isFirebaseBusy || isSendingOtp}
+                        disabled={isGoogleBusy || isEmailBusy || isSendingOtp}
                         activeOpacity={0.85}
                       >
-                        {isFirebaseBusy ? (
+                        {isGoogleBusy ? (
                           <ActivityIndicator color="#0F172A" size="small" />
                         ) : (
                           <>
@@ -1127,7 +1225,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                       <TouchableOpacity
                         style={[styles.submitBtn, { backgroundColor: colors.goldCta }]}
                         onPress={() => handleSendOtp()}
-                        disabled={isSendingOtp || isFirebaseBusy}
+                        disabled={isSendingOtp || isGoogleBusy || isEmailBusy}
                         activeOpacity={0.85}
                       >
                         {isSendingOtp ? (
@@ -1228,7 +1326,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                           {pickLang(language, 'पासवर्ड (कम से कम 6 अक्षर)', 'Password (min 6 chars)', 'Password (min 6 chars)')}
                         </Text>
                         {!isEmailSignup && (
-                          <TouchableOpacity onPress={handleForgotPassword} disabled={isFirebaseBusy}>
+                          <TouchableOpacity onPress={handleForgotPassword} disabled={isEmailBusy || isGoogleBusy}>
                             <Text style={styles.forgotLink}>
                               {pickLang(language, 'पासवर्ड भूल गए?', 'Forgot Password?', 'Forgot Password?')}
                             </Text>
@@ -1300,10 +1398,10 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                       <TouchableOpacity
                         style={styles.submitBtn}
                         onPress={handleEmailAuth}
-                        disabled={isFirebaseBusy}
+                        disabled={isEmailBusy || isGoogleBusy}
                         activeOpacity={0.85}
                       >
-                        {isFirebaseBusy ? (
+                        {isEmailBusy ? (
                           <ActivityIndicator color="#FFFFFF" size="small" />
                         ) : (
                           <View style={styles.btnContentRow}>
@@ -1344,10 +1442,10 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                   <TouchableOpacity
                     style={[styles.submitBtn, { backgroundColor: '#059669', marginTop: 8 }]}
                     onPress={handleConfirmEmailVerified}
-                    disabled={isFirebaseBusy}
+                    disabled={isEmailBusy}
                     activeOpacity={0.85}
                   >
-                    {isFirebaseBusy ? (
+                    {isEmailBusy ? (
                       <ActivityIndicator color="#FFFFFF" size="small" />
                     ) : (
                       <View style={styles.btnContentRow}>
@@ -1362,7 +1460,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                   <TouchableOpacity
                     style={styles.emailModeSwitchBtn}
                     onPress={handleResendEmailVerification}
-                    disabled={isFirebaseBusy}
+                    disabled={isEmailBusy}
                   >
                     <View style={styles.btnContentRow}>
                       <SetuIcon name="refresh" size={13} color="#EA580C" />
@@ -1460,10 +1558,10 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                   <TouchableOpacity
                     style={styles.submitBtn}
                     onPress={handleCompleteGooglePhone}
-                    disabled={isFirebaseBusy}
+                    disabled={isGoogleBusy}
                     activeOpacity={0.85}
                   >
-                    {isFirebaseBusy ? (
+                    {isGoogleBusy ? (
                       <ActivityIndicator color="#FFFFFF" size="small" />
                     ) : (
                       <View style={styles.btnContentRow}>
@@ -1564,36 +1662,8 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                 </View>
               )}
 
-              {/* Primary Portal Action: Onboarding on Partner App, Explore as Guest on Customer / Unified Web */}
-              {isPartnerPortal ? (
-                <TouchableOpacity
-                  style={[
-                    styles.guestBtn,
-                    {
-                      backgroundColor: isDark ? 'rgba(234,88,12,0.16)' : '#FFF7ED',
-                      borderColor: '#EA580C',
-                    },
-                  ]}
-                  onPress={() => {
-                    if (onOpenPartnerOnboarding) {
-                      onOpenPartnerOnboarding(activeRoleTab === 'CUSTOMER' ? 'KARIGAR' : activeRoleTab);
-                    }
-                  }}
-                  activeOpacity={0.85}
-                >
-                  <View style={styles.btnContentRow}>
-                    <Text style={[styles.guestBtnText, { color: isDark ? '#FDBA74' : '#C2410C' }]}>
-                      {pickLang(
-                        language,
-                        'नए पार्टनर? 2 मिनट में पंजीकरण करें',
-                        'New Partner? Complete 2-Min Onboarding',
-                        'Naye Partner? 2-Min Onboarding Karein'
-                      )}
-                    </Text>
-                    <SetuIcon name="arrow-right" size={14} color={isDark ? '#FDBA74' : '#C2410C'} />
-                  </View>
-                </TouchableOpacity>
-              ) : (
+              {/* Primary Portal Action: Onboarding shortcut hidden on Partner login (role selection happens right AFTER login!) */}
+              {isPartnerPortal ? null : (
                 <TouchableOpacity
                   style={[styles.guestBtn, { backgroundColor: isDark ? '#1E293B' : '#F8FAFC', borderColor: colors.cardBorder }]}
                   onPress={onContinueAsGuest}

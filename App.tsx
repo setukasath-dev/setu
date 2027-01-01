@@ -963,6 +963,13 @@ function AppContent() {
         unitLabel: partnerData.unitLabel || 'प्रति काम',
         additionalRateCards: partnerData.additionalRateCards || [],
         tradeRateSpec: partnerData.tradeRateSpec || {},
+        dob: partnerData.dob || '',
+        qualification: partnerData.qualification || '',
+        projects: partnerData.projects || '',
+        resumeUrl: partnerData.resumeUrl || '',
+        panDocUrl: partnerData.panDocUrl || '',
+        aadhaarDocRef: partnerData.aadhaarDocRef || '',
+        degreeMarksheetUrl: partnerData.degreeMarksheetUrl || '',
         rating: 0,
         reviewsCount: 0,
         experienceYears: partnerData.experienceYears || 0,
@@ -1198,16 +1205,8 @@ function AppContent() {
 
     if (user.role === 'CONTRACTOR') {
       setCurrentRole('CONTRACTOR');
-      showAppAlert(
-        '👷 कारीगर पोर्टल खुला',
-        `नमस्ते ${user.name}!\nआपकी कारीगर ID: ${user.setuId} सक्रिय है। सीधे आपका कारीगर डैशबोर्ड खुल गया है।`
-      );
     } else if (user.role === 'VENDOR') {
       setCurrentRole('VENDOR');
-      showAppAlert(
-        '🏪 दुकानदार पोर्टल खुला',
-        `नमस्ते ${user.name}!\nआपकी सप्लायर ID: ${user.setuId} सक्रिय है। सीधे आपका सप्लायर डैशबोर्ड खुल गया है।`
-      );
     } else if (user.role === 'ADMIN') {
       setIsAdminAuthenticated(true);
       setCurrentRole('ADMIN');
@@ -1412,6 +1411,8 @@ function AppContent() {
               visible={showPartnerRegistrationModal}
               initialType={partnerRegistrationType}
               initialTier={partnerRegistrationTier}
+              lockTier={true}
+              prefillUser={currentUser}
               language={language}
               onClose={() => setShowPartnerRegistrationModal(false)}
               onRegistrationComplete={handlePartnerRegistrationComplete}
@@ -1648,44 +1649,68 @@ function AppContent() {
           { backgroundColor: themeColors.bg },
         ]}
       >
-        {/* 1. CUSTOMER EXPERIENCE (Strictly hidden inside dedicated Partner App unless Customer mode active) */}
+        {/* 1. CUSTOMER EXPERIENCE (On Partner app, post-login clean 3-card Role Picker!) */}
         {currentRole === 'CUSTOMER' && appVariant === 'partner' && (
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-            <View style={{ maxWidth: 440, width: '100%', backgroundColor: themeColors.surface, borderRadius: 20, borderWidth: 1, borderColor: themeColors.cardBorder, padding: 24, alignItems: 'center', gap: 10 }}>
-              <SetuIcon name="briefcase" size={32} color="#EA580C" />
-              <Text style={{ fontSize: 18, fontWeight: '900', color: themeColors.text, textAlign: 'center' }}>
-                {pickLang(language, 'यह SETU पार्टनर ऐप है', 'SETU Partner Account Required', 'SETU Partner App Portal')}
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+            <View style={{ maxWidth: 440, width: '100%', backgroundColor: themeColors.surface, borderRadius: 22, borderWidth: 1, borderColor: themeColors.cardBorder, padding: 22, gap: 12 }}>
+              <Text style={{ fontSize: 19, fontWeight: '900', color: themeColors.text, textAlign: 'center' }}>
+                {pickLang(language, 'अपना रोल चुनें', 'Choose your role', 'Apna role chunein')}
               </Text>
-              <Text style={{ fontSize: 13, color: themeColors.textMuted, textAlign: 'center', lineHeight: 19 }}>
-                {pickLang(
-                  language,
-                  'आप अभी ग्राहक (Customer) खाते से लॉगिन हैं। कारीगर, टर्नकी एजेंसी या सप्लायर डैशबोर्ड खोलने के लिए नीचे पंजीकरण या लॉगिन करें।',
-                  'You are currently signed in with a Customer account. Complete Partner Onboarding or sign in with a Karigar, Turnkey Agency, or Supplier ID.',
-                  'Aap abhi Customer ID se logged in hain. Partner Dashboard ke liye Onboarding karein ya Partner ID se login karein.'
-                )}
-              </Text>
-              <TouchableOpacity
-                style={{ width: '100%', minHeight: 46, borderRadius: 12, backgroundColor: '#EA580C', alignItems: 'center', justifyContent: 'center', marginTop: 4 }}
-                onPress={() => {
-                  setPartnerRegistrationType('CONTRACTOR');
-                  setPartnerRegistrationTier('SKILLED_WORKER');
-                  setShowPartnerRegistrationModal(true);
-                }}
-              >
-                <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 14 }}>
-                  {pickLang(language, '2 मिनट में पार्टनर ID बनाएँ →', 'Complete 2-Min Partner Onboarding →', '2-Min Partner Onboarding Karein →')}
-                </Text>
-              </TouchableOpacity>
-              {Platform.OS === 'web' && (
+              {([
+                {
+                  type: 'CONTRACTOR' as const,
+                  tier: 'SKILLED_WORKER' as const,
+                  icon: 'briefcase' as const,
+                  accent: '#EA580C',
+                  title: pickLang(language, 'विशेषज्ञ', 'Specialist', 'Specialist'),
+                  sub: pickLang(language, 'असेसर • इंजीनियर • तकनीशियन', 'Assessor • Engineer • Pro', 'Assessor • Engineer • Pro'),
+                },
+                {
+                  type: 'CONTRACTOR' as const,
+                  tier: 'TURNKEY_CONTRACTOR' as const,
+                  icon: 'hammer' as const,
+                  accent: '#6D28D9',
+                  title: pickLang(language, 'एजेंसी', 'Agency', 'Agency'),
+                  sub: pickLang(language, 'कंपनी • टीम • ठेकेदार', 'Company • Team • Contractor', 'Company • Team • Contractor'),
+                },
+                {
+                  type: 'VENDOR' as const,
+                  tier: 'SUPPLIER' as const,
+                  icon: 'store' as const,
+                  accent: '#0F766E',
+                  title: pickLang(language, 'सप्लायर', 'Supplier', 'Supplier'),
+                  sub: pickLang(language, 'दुकान • मटेरियल • स्टोर', 'Store • Materials • Stock', 'Store • Materials • Stock'),
+                },
+              ]).map((card) => (
                 <TouchableOpacity
-                  style={{ width: '100%', minHeight: 42, borderRadius: 12, backgroundColor: themeColors.surfaceAlt, borderWidth: 1, borderColor: themeColors.cardBorder, alignItems: 'center', justifyContent: 'center' }}
-                  onPress={() => handleSwitchAppVariant('customer')}
+                  key={card.tier}
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    setPartnerRegistrationType(card.type);
+                    setPartnerRegistrationTier(card.tier);
+                    setShowPartnerRegistrationModal(true);
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 14,
+                    padding: 15,
+                    borderRadius: 14,
+                    borderWidth: 1.5,
+                    borderColor: themeColors.cardBorder,
+                    backgroundColor: themeColors.surfaceAlt,
+                  }}
                 >
-                  <Text style={{ color: themeColors.text, fontWeight: '800', fontSize: 12 }}>
-                    {pickLang(language, 'ग्राहक वेबसाइट (SETU Home) खोलें', 'Open SETU Customer Home', 'Customer Website Kholein')}
-                  </Text>
+                  <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: card.accent, alignItems: 'center', justifyContent: 'center' }}>
+                    <SetuIcon name={card.icon} size={20} color="#FFFFFF" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 16, fontWeight: '900', color: themeColors.text }}>{card.title}</Text>
+                    <Text style={{ fontSize: 12, color: themeColors.textMuted, marginTop: 2 }}>{card.sub}</Text>
+                  </View>
+                  <SetuIcon name="arrow-right" size={18} color={card.accent} />
                 </TouchableOpacity>
-              )}
+              ))}
             </View>
           </View>
         )}
@@ -1737,24 +1762,67 @@ function AppContent() {
             );
           if (!matchedPro) {
             return (
-              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-                <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.textPrimary, textAlign: 'center' }}>
-                  आपकी पार्टनर प्रोफाइल अभी तैयार नहीं हुई है
-                </Text>
-                <Text style={{ fontSize: 12, color: COLORS.textSecondary, textAlign: 'center', marginTop: 6, marginBottom: 14 }}>
-                  अपनी असली प्रोफाइल, फोटो व रेट कार्ड जोड़ने के लिए ऑनबोर्डिंग पूरा करें।
-                </Text>
-                <TouchableOpacity
-                  style={{ backgroundColor: themeColors.goldCta, paddingHorizontal: 20, paddingVertical: 12, minHeight: 48, justifyContent: 'center', borderRadius: 10 }}
-                  onPress={() => {
-                    setPartnerRegistrationType('CONTRACTOR');
-                    setShowPartnerRegistrationModal(true);
-                  }}
-                >
-                  <Text style={{ color: themeColors.goldCtaText, fontWeight: '900', fontSize: 14 }}>
-                    💼 अपनी पार्टनर ID बनाएं ➔
+              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+                <View style={{ maxWidth: 440, width: '100%', backgroundColor: themeColors.surface, borderRadius: 22, borderWidth: 1, borderColor: themeColors.cardBorder, padding: 22, gap: 12 }}>
+                  <Text style={{ fontSize: 19, fontWeight: '900', color: themeColors.text, textAlign: 'center' }}>
+                    {pickLang(language, 'अपना रोल चुनें', 'Choose your role', 'Apna role chunein')}
                   </Text>
-                </TouchableOpacity>
+                  {([
+                    {
+                      type: 'CONTRACTOR' as const,
+                      tier: 'SKILLED_WORKER' as const,
+                      icon: 'briefcase' as const,
+                      accent: '#EA580C',
+                      title: pickLang(language, 'विशेषज्ञ', 'Specialist', 'Specialist'),
+                      sub: pickLang(language, 'असेसर • इंजीनियर • तकनीशियन', 'Assessor • Engineer • Pro', 'Assessor • Engineer • Pro'),
+                    },
+                    {
+                      type: 'CONTRACTOR' as const,
+                      tier: 'TURNKEY_CONTRACTOR' as const,
+                      icon: 'hammer' as const,
+                      accent: '#6D28D9',
+                      title: pickLang(language, 'एजेंसी', 'Agency', 'Agency'),
+                      sub: pickLang(language, 'कंपनी • टीम • ठेकेदार', 'Company • Team • Contractor', 'Company • Team • Contractor'),
+                    },
+                    {
+                      type: 'VENDOR' as const,
+                      tier: 'SUPPLIER' as const,
+                      icon: 'store' as const,
+                      accent: '#0F766E',
+                      title: pickLang(language, 'सप्लायर', 'Supplier', 'Supplier'),
+                      sub: pickLang(language, 'दुकान • मटेरियल • स्टोर', 'Store • Materials • Stock', 'Store • Materials • Stock'),
+                    },
+                  ]).map((card) => (
+                    <TouchableOpacity
+                      key={card.tier}
+                      activeOpacity={0.85}
+                      onPress={() => {
+                        setPartnerRegistrationType(card.type);
+                        setPartnerRegistrationTier(card.tier);
+                        setShowPartnerRegistrationModal(true);
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 14,
+                        padding: 15,
+                        borderRadius: 14,
+                        borderWidth: 1.5,
+                        borderColor: themeColors.cardBorder,
+                        backgroundColor: themeColors.surfaceAlt,
+                      }}
+                    >
+                      <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: card.accent, alignItems: 'center', justifyContent: 'center' }}>
+                        <SetuIcon name={card.icon} size={20} color="#FFFFFF" />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 16, fontWeight: '900', color: themeColors.text }}>{card.title}</Text>
+                        <Text style={{ fontSize: 12, color: themeColors.textMuted, marginTop: 2 }}>{card.sub}</Text>
+                      </View>
+                      <SetuIcon name="arrow-right" size={18} color={card.accent} />
+                    </TouchableOpacity>
+                  ))}
+                </View>
               </View>
             );
           }
@@ -1897,6 +1965,8 @@ function AppContent() {
             visible={showPartnerRegistrationModal}
             initialType={partnerRegistrationType}
             initialTier={partnerRegistrationTier}
+            lockTier={true}
+            prefillUser={currentUser}
             language={language}
             onClose={() => {
               setShowPartnerRegistrationModal(false);
