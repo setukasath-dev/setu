@@ -9,7 +9,7 @@ import {
   Platform,
 } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { Language, pickLang, toCleanDisplayText } from '../i18n/translations';
+import { Language, pickLang } from '../i18n/translations';
 import { SetuIcon } from './SetuIcon';
 import { PortalDialogBackdrop } from './FullPageOverlay';
 import { pushBackHandler, removeBackHandler } from '../utils/webBackHandler';
@@ -131,14 +131,6 @@ export const CascadingCategoryDropdowns: React.FC<CascadingCategoryDropdownsProp
         <View style={{ flex: 1 }}>
           <Text style={[styles.dropdownValuePrimary, { color: themeColors.text }]} numberOfLines={1}>
             {pickLang(lang, activeSub.nameHi, activeSub.nameEn, activeSub.nameEn)}
-          </Text>
-          <Text style={[styles.dropdownValueSecondary, { color: themeColors.textMuted }]} numberOfLines={1}>
-            {pickLang(
-              lang,
-              activeSub.rateRangeHi || activeSub.nameEn,
-              toCleanDisplayText(activeSub.rateRangeHi || '', activeSub.nameEn),
-              toCleanDisplayText(activeSub.rateRangeHi || '', activeSub.nameEn)
-            )}
           </Text>
         </View>
         <SetuIcon name="chevron-down" size={18} color={themeColors.trustBlue} />
@@ -274,14 +266,9 @@ export const CascadingCategoryDropdowns: React.FC<CascadingCategoryDropdownsProp
                       >
                         <View style={[styles.subDot, { backgroundColor: isSelected ? themeColors.trustBlue : activeMain.color }]} />
                         <View style={{ flex: 1 }}>
-                          <Text style={[styles.optionTitle, { color: isSelected ? themeColors.trustBlue : themeColors.text }]}>
+                          <Text style={[styles.optionTitle, { color: isSelected ? themeColors.trustBlue : themeColors.text }]} numberOfLines={2}>
                             {pickLang(lang, sub.nameHi, sub.nameEn, sub.nameEn)}
                           </Text>
-                          {Boolean(sub.rateRangeHi) && (
-                            <Text style={[styles.optionSub, { color: themeColors.trustBlue, fontWeight: '700', marginTop: 2 }]} numberOfLines={1}>
-                              {pickLang(lang, sub.rateRangeHi || '', toCleanDisplayText(sub.rateRangeHi || ''), toCleanDisplayText(sub.rateRangeHi || ''))}
-                            </Text>
-                          )}
                         </View>
                         {isSelected && <SetuIcon name="check-circle" size={19} color={themeColors.trustBlue} />}
                       </TouchableOpacity>

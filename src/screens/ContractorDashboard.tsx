@@ -113,6 +113,10 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
   const [editResumeUrl, setEditResumeUrl] = useState((contractor as any).resumeUrl || '');
   const [editPanDocUrl, setEditPanDocUrl] = useState((contractor as any).panDocUrl || '');
   const [editDegreeMarksheetUrl, setEditDegreeMarksheetUrl] = useState((contractor as any).degreeMarksheetUrl || '');
+  const [editWorkScope, setEditWorkScope] = useState<'CITY' | 'STATE' | 'INDIA'>(
+    ((contractor as any).preferredWorkScope as 'CITY' | 'STATE' | 'INDIA') || 'CITY'
+  );
+  const [editState, setEditState] = useState((contractor as any).state || '');
   const [isUploadingAssessorDoc, setIsUploadingAssessorDoc] = useState(false);
   const [syncedContractorId, setSyncedContractorId] = useState(contractor.id);
 
@@ -147,6 +151,8 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
     setEditResumeUrl((contractor as any).resumeUrl || '');
     setEditPanDocUrl((contractor as any).panDocUrl || '');
     setEditDegreeMarksheetUrl((contractor as any).degreeMarksheetUrl || '');
+    setEditWorkScope(((contractor as any).preferredWorkScope as 'CITY' | 'STATE' | 'INDIA') || 'CITY');
+    setEditState((contractor as any).state || '');
   }
   const [isAvailable, setIsAvailable] = useState(contractor.available);
   const [isEditingRate, setIsEditingRate] = useState(false);
@@ -373,6 +379,8 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
             resumeUrl: editResumeUrl,
             panDocUrl: editPanDocUrl,
             degreeMarksheetUrl: editDegreeMarksheetUrl,
+            preferredWorkScope: editWorkScope,
+            state: editState.trim(),
           }
         : {}),
     };
@@ -1087,6 +1095,29 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
                 <TextInput placeholderTextColor="#94A3B8" style={styles.textInput} value={editQualification} onChangeText={setEditQualification} placeholder="B.Tech / MBA / Graduate" />
                 <Text style={styles.inputLabel}>{tr('प्रोजेक्ट्स', 'Projects', 'Projects')}</Text>
                 <TextInput placeholderTextColor="#94A3B8" style={[styles.textInput, { height: 64, textAlignVertical: 'top', paddingTop: 6 }]} multiline value={editProjects} onChangeText={setEditProjects} placeholder="Projects done" />
+                <Text style={styles.inputLabel}>{tr('काम करने की जगह', 'Work Area', 'Work Area')}</Text>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {([
+                    { id: 'CITY' as const, label: tr('मेरा शहर', 'My City', 'City') },
+                    { id: 'STATE' as const, label: tr('मेरा राज्य', 'My State', 'State') },
+                    { id: 'INDIA' as const, label: tr('कहीं भी', 'Anywhere', 'India') },
+                  ]).map((opt) => (
+                    <TouchableOpacity
+                      key={opt.id}
+                      onPress={() => setEditWorkScope(opt.id)}
+                      style={[
+                        styles.addPhotoBtn,
+                        { flex: 1, alignItems: 'center', paddingVertical: 7 },
+                        editWorkScope === opt.id && { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+                      ]}
+                    >
+                      <Text style={[styles.addPhotoBtnText, editWorkScope === opt.id && { color: '#FFFFFF' }]}>{opt.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                {editWorkScope !== 'INDIA' && (
+                  <TextInput placeholderTextColor="#94A3B8" style={styles.textInput} value={editState} onChangeText={setEditState} placeholder={tr('राज्य', 'State', 'State')} />
+                )}
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
                   <TouchableOpacity style={styles.addPhotoBtn} disabled={isUploadingAssessorDoc} onPress={() => void handleUploadAssessorDoc('resume')}>
                     <Text style={styles.addPhotoBtnText}>{editResumeUrl ? '✓ Resume' : '+ Resume'}</Text>
@@ -1408,6 +1439,16 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
             <View style={{ flex: 1, minWidth: 120, backgroundColor: '#F8FAFC', borderRadius: 8, padding: 9 }}>
               <Text style={{ fontSize: 11, color: '#64748B', fontWeight: '700' }}>DOB</Text>
               <Text style={{ fontSize: 13, color: '#0F172A', fontWeight: '800', marginTop: 2 }}>{(contractor as any).dob || '—'}</Text>
+            </View>
+            <View style={{ flex: 1, minWidth: 120, backgroundColor: '#F8FAFC', borderRadius: 8, padding: 9 }}>
+              <Text style={{ fontSize: 11, color: '#64748B', fontWeight: '700' }}>{tr('कार्य क्षेत्र', 'Work Area', 'Work Area')}</Text>
+              <Text style={{ fontSize: 13, color: '#0F172A', fontWeight: '800', marginTop: 2 }}>
+                {(contractor as any).preferredWorkScope === 'INDIA'
+                  ? tr('कहीं भी (भारत)', 'Anywhere', 'Anywhere')
+                  : (contractor as any).preferredWorkScope === 'STATE'
+                  ? `${tr('मेरा राज्य', 'My State', 'My State')}${(contractor as any).state ? ` (${(contractor as any).state})` : ''}`
+                  : tr('मेरा शहर', 'My City', 'My City')}
+              </Text>
             </View>
           </View>
           {Boolean((contractor as any).projects) && (

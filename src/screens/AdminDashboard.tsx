@@ -2409,6 +2409,11 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
                         {Boolean(fp.dob) && <Text style={{ fontSize: 12, color: themeColors.textSecondary }}>DOB: {fp.dob}</Text>}
                         {Boolean(fp.qualification) && <Text style={{ fontSize: 12, color: themeColors.textSecondary }}>Qualification: {fp.qualification}</Text>}
                         <Text style={{ fontSize: 12, color: themeColors.textSecondary }}>Experience: {fp.experienceYears || 0} yrs</Text>
+                        {Boolean(fp.preferredWorkScope) && (
+                          <Text style={{ fontSize: 12, color: themeColors.textSecondary }}>
+                            Work Area: {fp.preferredWorkScope === 'INDIA' ? 'Anywhere in India' : fp.preferredWorkScope === 'STATE' ? `My State${fp.state ? ` (${fp.state})` : ''}` : `My City${fp.city ? ` (${fp.city})` : ''}`}
+                          </Text>
+                        )}
                         {Boolean(fp.projects) && <Text style={{ fontSize: 12, color: themeColors.textSecondary }}>Projects: {fp.projects}</Text>}
                         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
                           {([

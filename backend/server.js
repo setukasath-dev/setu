@@ -2812,6 +2812,9 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
     const cleanPanDocUrl = asStr(partnerData.panDocUrl || '', 260).trim();
     const cleanDegreeMarksheetUrl = asStr(partnerData.degreeMarksheetUrl || '', 260).trim();
     const cleanAadhaarDocRef = asStr(partnerData.aadhaarDocRef || partnerData.aadhaarPhotoUrl || '', 260).trim();
+    const rawWorkScopePref = String(partnerData.preferredWorkScope || 'CITY').toUpperCase().trim();
+    const cleanPreferredWorkScope = ['CITY', 'STATE', 'INDIA'].includes(rawWorkScopePref) ? rawWorkScopePref : 'CITY';
+    const cleanState = asStr(partnerData.state || '', 60).trim();
     const quickServiceEnabled = category === 'audit_assessment'
       ? false
       : partnerData.quickServiceEnabled !== false && partnerData.isQuickAvailable !== false;
@@ -2926,6 +2929,8 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
       projects: cleanProjects,
       resumeUrl: cleanResumeUrl,
       degreeMarksheetUrl: cleanDegreeMarksheetUrl,
+      preferredWorkScope: cleanPreferredWorkScope,
+      state: cleanState,
       docFilePath: cleanAadhaarDocRef || cleanPanDocUrl || cleanDegreeMarksheetUrl || '',
       avatarUrl: safeAvatarUrl,
       portfolioPhotos: finalPortfolioPhotos,
@@ -3027,6 +3032,8 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
           projects: cleanProjects,
           resumeUrl: cleanResumeUrl,
           degreeMarksheetUrl: cleanDegreeMarksheetUrl,
+          preferredWorkScope: cleanPreferredWorkScope,
+          state: cleanState,
           quickServiceEnabled,
           partnerTier: partnerTier === 'TURNKEY_CONTRACTOR' ? 'TURNKEY_CONTRACTOR' : 'SKILLED_WORKER',
           includesMaterialSupply,
@@ -3252,6 +3259,8 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
           projects: cleanProjects,
           resumeUrl: cleanResumeUrl,
           degreeMarksheetUrl: cleanDegreeMarksheetUrl,
+          preferredWorkScope: cleanPreferredWorkScope,
+          state: cleanState,
           quickServiceEnabled,
           isQuickAvailable: false,
           partnerTier: partnerTier === 'TURNKEY_CONTRACTOR' ? 'TURNKEY_CONTRACTOR' : 'SKILLED_WORKER',
@@ -3620,6 +3629,10 @@ app.post('/api/contractors/:id/profile', requireAuth, async (req, res) => {
   if (typeof rawBody.panDocUrl === 'string') updates.panDocUrl = asStr(rawBody.panDocUrl, 260).trim();
   if (typeof rawBody.degreeMarksheetUrl === 'string') updates.degreeMarksheetUrl = asStr(rawBody.degreeMarksheetUrl, 260).trim();
   if (typeof rawBody.aadhaarDocRef === 'string') updates.aadhaarDocRef = asStr(rawBody.aadhaarDocRef, 260).trim();
+  if (['CITY', 'STATE', 'INDIA'].includes(String(rawBody.preferredWorkScope || '').toUpperCase())) {
+    updates.preferredWorkScope = String(rawBody.preferredWorkScope).toUpperCase();
+  }
+  if (typeof rawBody.state === 'string') updates.state = asStr(rawBody.state, 60).trim();
   if (typeof rawBody.available === 'boolean') updates.available = rawBody.available;
   if (Array.isArray(rawBody.additionalRateCards)) {
     updates.additionalRateCards = rawBody.additionalRateCards
@@ -7341,6 +7354,8 @@ app.get('/api/admin/metrics', requireAuth, requireRole('ADMIN'), async (req, res
             projects: snap.projects || c?.projects || '',
             resumeUrl: snap.resumeUrl || c?.resumeUrl || '',
             degreeMarksheetUrl: snap.degreeMarksheetUrl || c?.degreeMarksheetUrl || '',
+            preferredWorkScope: snap.preferredWorkScope || c?.preferredWorkScope || 'CITY',
+            state: snap.state || c?.state || '',
             accountHolderName: snap.accountHolderName || c?.accountHolderName || s?.accountHolderName || '',
             bankAccount: snap.bankAccount || c?.bankAccount || s?.bankAccount || '',
             ifscCode: snap.ifscCode || c?.ifscCode || s?.ifscCode || '',
@@ -7467,6 +7482,8 @@ app.get('/api/admin/metrics', requireAuth, requireRole('ADMIN'), async (req, res
             projects: snap.projects || c?.projects || '',
             resumeUrl: snap.resumeUrl || c?.resumeUrl || '',
             degreeMarksheetUrl: snap.degreeMarksheetUrl || c?.degreeMarksheetUrl || '',
+            preferredWorkScope: snap.preferredWorkScope || c?.preferredWorkScope || 'CITY',
+            state: snap.state || c?.state || '',
             accountHolderName: snap.accountHolderName || c?.accountHolderName || s?.accountHolderName || '',
             bankAccount: snap.bankAccount || c?.bankAccount || s?.bankAccount || '',
             ifscCode: snap.ifscCode || c?.ifscCode || s?.ifscCode || '',

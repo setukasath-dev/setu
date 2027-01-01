@@ -970,6 +970,8 @@ function AppContent() {
         panDocUrl: partnerData.panDocUrl || '',
         aadhaarDocRef: partnerData.aadhaarDocRef || '',
         degreeMarksheetUrl: partnerData.degreeMarksheetUrl || '',
+        preferredWorkScope: partnerData.preferredWorkScope || 'CITY',
+        state: partnerData.state || '',
         rating: 0,
         reviewsCount: 0,
         experienceYears: partnerData.experienceYears || 0,

@@ -470,6 +470,8 @@ test('7. Public /api/health hides DB hostname and REQUIRE_OTP_FOR_PARTNER_REGIST
         panDocUrl: 'setu_pan_demo.pdf',
         aadhaarDocRef: 'setu_aadhaar_demo.jpg',
         degreeMarksheetUrl: 'setu_degree_demo.pdf',
+        preferredWorkScope: 'INDIA',
+        state: 'Madhya Pradesh',
         panNumber: 'ABCDE1234F',
         aadhaarNumber: '234567890124',
         city: 'Bhopal',
@@ -486,6 +488,8 @@ test('7. Public /api/health hides DB hostname and REQUIRE_OTP_FOR_PARTNER_REGIST
     assert.equal(assessorJson.contractor?.resumeUrl, 'setu_resume_demo.pdf');
     assert.equal(assessorJson.contractor?.panDocUrl, 'setu_pan_demo.pdf');
     assert.equal(assessorJson.contractor?.degreeMarksheetUrl, 'setu_degree_demo.pdf');
+    assert.equal(assessorJson.contractor?.preferredWorkScope, 'INDIA');
+    assert.equal(assessorJson.contractor?.state, 'Madhya Pradesh');
     assert.equal(assessorJson.contractor?.quickServiceEnabled, false);
 
     // Non-assessor trade with strictValidation=true and no rate MUST still be rejected on missing rate

@@ -503,6 +503,10 @@ export const JobBidsModal: React.FC<JobBidsModalProps> = ({
 
   const visibleOpenJobs = openJobs
     .filter((j) => {
+      // Strict skill isolation: Specialist / Auditor ONLY sees their own category jobs, never unrelated trades!
+      if (activeSpecialist && !isTurnkeyCreator) {
+        return doesJobMatchSpecialist(j, activeSpecialist);
+      }
       if (openDomainFilter === 'MATCHED') {
         return activeSpecialist ? doesJobMatchSpecialist(j, activeSpecialist) : true;
       }
@@ -554,21 +558,8 @@ export const JobBidsModal: React.FC<JobBidsModalProps> = ({
             <View style={{ flex: 1 }}>
               <Text style={[styles.title, { color: themeColors.text }]}>
                 💼 {isTurnkeyCreator
-                  ? tr('टर्नकी जॉब पोर्टल व कस्टम फॉर्म बिल्डर', 'Turnkey Vacancy & Custom Form Hub', 'Turnkey Vacancy & Form Builder')
-                  : tr('SETU ओपन जॉब्स व कंपनी रिक्तियाँ (Apply Now)', 'SETU Jobs & Turnkey Company Vacancies', 'SETU Jobs & Vacancies')}
-              </Text>
-              <Text style={[styles.subtitle, { color: themeColors.textMuted }]}>
-                {isTurnkeyCreator
-                  ? tr(
-                      'अपनी कंपनी की श्रेणी में वैकेंसी निकालें, कस्टम सवाल जोड़ें और आवेदनों की जांच करें',
-                      'Publish category-matched vacancies with custom applicant forms & review candidates',
-                      'Apni category me vacancy aur custom form banakar candidates hire karein'
-                    )
-                  : tr(
-                      'पंजीकृत टर्नकी कंपनियों व एजेंसियों की लाइव वैकेंसी देखें और सीधे फॉर्म भरकर आवेदन करें',
-                      'Browse Admin-approved vacancies from registered Turnkey Companies & apply cleanly',
-                      'Registered Turnkey companies ki verified jobs me direct apply karein'
-                    )}
+                  ? tr('जॉब पोर्टल', 'Jobs Portal', 'Jobs Portal')
+                  : tr('जॉब्स', 'Jobs', 'Jobs')}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={{ padding: 6 }} accessibilityLabel="Close Open Jobs">
@@ -596,7 +587,7 @@ export const JobBidsModal: React.FC<JobBidsModalProps> = ({
               : [
                   {
                     id: 'OPEN_JOBS' as const,
-                    label: tr(`💼 सभी लाइव जॉब्स व वैकेंसी (${openJobs.length})`, `💼 Live Company Vacancies (${openJobs.length})`, `💼 Live Company Jobs (${openJobs.length})`),
+                    label: tr(`💼 जॉब्स (${visibleOpenJobs.length})`, `💼 Jobs (${visibleOpenJobs.length})`, `💼 Jobs (${visibleOpenJobs.length})`),
                   },
                 ]
             ).map((tOpt) => {
@@ -626,46 +617,16 @@ export const JobBidsModal: React.FC<JobBidsModalProps> = ({
             {/* TAB 1: SETU OPEN JOBS BOARD */}
             {tab === 'OPEN_JOBS' && (
               <>
-                {!isTurnkeyCreator && (
-                  <View
-                    style={{
-                      backgroundColor: isDark ? 'rgba(124, 58, 237, 0.16)' : '#F5F3FF',
-                      borderWidth: 1,
-                      borderColor: isDark ? 'rgba(167, 139, 250, 0.35)' : '#DDD6FE',
-                      borderRadius: 12,
-                      paddingHorizontal: 12,
-                      paddingVertical: 10,
-                      gap: 4,
-                    }}
-                  >
-                    <Text style={{ fontSize: 12, fontWeight: '900', color: isDark ? '#EDE9FE' : '#5B21B6' }}>
-                      💼 {tr(
-                        'कारीगर व विशेषज्ञ जॉब गाइड (आसान हिंदी निर्देश):',
-                        'Skilled Karigar & Specialist Job Guide:',
-                        'Karigar & Specialist Job Guide:'
-                      )}
-                    </Text>
-                    <Text style={{ fontSize: 12, fontWeight: '600', color: isDark ? '#DDD6FE' : '#4C1D95', lineHeight: 17 }}>
-                      {tr(
-                        '1️⃣ ऊपर "🎯 मेरे कौशल से मैच" चुनें — यहाँ वही काम दिखते हैं जो आपकी स्किल व श्रेणी से जुड़ते हैं।\n2️⃣ किसी भी पोस्ट पर "आवेदन करें (Apply)" दबाकर अपनी दर व अनुभव भरें — कंपनी आपसे सीधे संपर्क करेगी।',
-                        '1️⃣ Select "Matched to My Skills" to view vacancies tailored to your trade & tags.\n2️⃣ Tap Apply on any post to submit your rate and answers directly to the hiring Turnkey Company.',
-                        '1️⃣ "Matched to My Skills" chunein.\n2️⃣ Kisi bhi post par Apply dabakar apni rate aur sawalon ka jawab bhejein.'
-                      )}
-                    </Text>
-                  </View>
-                )}
-
+                {/* Category chips ONLY for Turnkey / Admin browsing across domains; Specialists strictly see only their own jobs */}
+                {isTurnkeyCreator && (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7, paddingVertical: 2 }}>
                   {([
-                    ...(activeSpecialist
-                      ? [{ id: 'MATCHED', label: tr('🎯 मेरे कौशल से मैच', '🎯 Matched to My Skills', '🎯 Skill Matched') }]
-                      : []),
-                    { id: 'ALL', label: tr('सभी श्रेणियाँ', 'All Categories', 'All Jobs') },
-                    { id: 'audit_research', label: tr('📋 ऑडिट व असेसर', '📋 Audit & Assessor', '📋 Audit / Assessor') },
-                    { id: 'building', label: tr('🏗️ निर्माण व कारीगर', '🏗️ Building & Civil', '🏗️ Building / Civil') },
-                    { id: 'engineering', label: tr('⚡ सोलर / बिजली / AC', '⚡ Solar & Electrical', '⚡ Solar / Elec') },
-                    { id: 'digital', label: tr('💻 IT व डिजिटल', '💻 IT & Digital', '💻 IT & Digital') },
-                    { id: 'events', label: tr('🎉 इवेंट व फैसिलिटी', '🎉 Events & Facility', '🎉 Events / Staff') },
+                    { id: 'ALL', label: tr('सभी', 'All', 'All') },
+                    { id: 'audit_research', label: tr('ऑडिट / सर्वे', 'Audit / Survey', 'Audit / Survey') },
+                    { id: 'building', label: tr('निर्माण', 'Building', 'Building') },
+                    { id: 'engineering', label: tr('बिजली / सोलर', 'Solar / Elec', 'Solar / Elec') },
+                    { id: 'digital', label: tr('IT / डिजिटल', 'IT / Digital', 'IT / Digital') },
+                    { id: 'events', label: tr('इवेंट / स्टाफ', 'Events / Staff', 'Events / Staff') },
                   ]).map((f) => {
                     const act = openDomainFilter === f.id;
                     return (
@@ -688,6 +649,7 @@ export const JobBidsModal: React.FC<JobBidsModalProps> = ({
                     );
                   })}
                 </ScrollView>
+                )}
 
                 {loading ? (
                   <ActivityIndicator size="large" color={themeColors.goldCta} style={{ marginVertical: 28 }} />
@@ -695,14 +657,7 @@ export const JobBidsModal: React.FC<JobBidsModalProps> = ({
                   <View style={styles.emptyBox}>
                     <SetuIcon name="briefcase" size={32} color={themeColors.textMuted} />
                     <Text style={[styles.emptyTitle, { color: themeColors.text }]}>
-                      {tr('इस श्रेणी में अभी कोई लाइव वैकेंसी नहीं है', 'No live company vacancies in this category yet', 'Abhi koi approved vacancy nahi hai')}
-                    </Text>
-                    <Text style={{ fontSize: 12, color: themeColors.textMuted, textAlign: 'center', marginTop: 4 }}>
-                      {tr(
-                        'जैसे ही टर्नकी कंपनियाँ नई भर्ती पोस्ट करेंगी और Admin अनुमोदित करेगा, वे तुरंत यहाँ दिखेंगी।',
-                        'New Turnkey Company vacancies appear here immediately after Admin approval.',
-                        'Turnkey companies ke post Admin approve hote hi yahan dikhenge.'
-                      )}
+                      {tr('कोई जॉब नहीं', 'No jobs yet', 'No jobs yet')}
                     </Text>
                     {isTurnkeyCreator && (
                       <TouchableOpacity

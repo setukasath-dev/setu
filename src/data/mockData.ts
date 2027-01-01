@@ -176,6 +176,8 @@ export interface Contractor {
   panDocUrl?: string;
   aadhaarDocRef?: string;
   degreeMarksheetUrl?: string;
+  preferredWorkScope?: 'CITY' | 'STATE' | 'INDIA' | '';
+  state?: string;
   userId?: string;
   phone?: string;
   phoneMasked: string;

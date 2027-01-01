@@ -77,6 +77,8 @@ const ContractorSchema = new mongoose.Schema({
   projects: { type: String, default: '' },
   resumeUrl: { type: String, default: '' },
   degreeMarksheetUrl: { type: String, default: '' },
+  preferredWorkScope: { type: String, enum: ['', 'CITY', 'STATE', 'INDIA'], default: 'CITY' },
+  state: { type: String, default: '' },
   quickServiceEnabled: { type: Boolean, default: false },
   partnerTier: { type: String, enum: ['SKILLED_WORKER', 'TURNKEY_CONTRACTOR'], default: 'SKILLED_WORKER' },
   includesMaterialSupply: { type: Boolean, default: false },

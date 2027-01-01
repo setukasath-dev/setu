@@ -133,6 +133,8 @@ interface PartnerRegDraft {
   panDocFileName?: string;
   degreeMarksheetUrl?: string;
   degreeDocFileName?: string;
+  preferredWorkScope?: 'CITY' | 'STATE' | 'INDIA';
+  stateName?: string;
 }
 
 function formatDobInput(raw: string): string {
@@ -325,6 +327,10 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
   const [panDocFileName, setPanDocFileName] = useState(initialMatchedDraft?.panDocFileName || '');
   const [degreeMarksheetUrl, setDegreeMarksheetUrl] = useState(initialMatchedDraft?.degreeMarksheetUrl || '');
   const [degreeDocFileName, setDegreeDocFileName] = useState(initialMatchedDraft?.degreeDocFileName || '');
+  const [preferredWorkScope, setPreferredWorkScope] = useState<'CITY' | 'STATE' | 'INDIA'>(
+    initialMatchedDraft?.preferredWorkScope || 'CITY'
+  );
+  const [stateName, setStateName] = useState(initialMatchedDraft?.stateName || '');
   const [isUploading, setIsUploading] = useState(false);
 
   // Assessor-only clean flow: no Rate Card anywhere in onboarding
@@ -601,6 +607,8 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
           panDocFileName,
           degreeMarksheetUrl,
           degreeDocFileName,
+          preferredWorkScope,
+          stateName,
         };
         const {
           aadhaarNumber: _sessionAadhaar,
@@ -684,6 +692,8 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
     panDocFileName,
     degreeMarksheetUrl,
     degreeDocFileName,
+    preferredWorkScope,
+    stateName,
   ]);
 
   const handleManualClose = useCallback(() => {
@@ -1337,6 +1347,8 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
       resumeUrl: isAssessorFlow ? resumeUrl : undefined,
       panDocUrl: isAssessorFlow ? panDocUrl : undefined,
       degreeMarksheetUrl: isAssessorFlow ? degreeMarksheetUrl : undefined,
+      preferredWorkScope: isAssessorFlow ? preferredWorkScope : 'CITY',
+      state: isAssessorFlow ? stateName.trim() : undefined,
       bio: workBioText.trim() || undefined,
       workScope:
         extraArchetypeFields.scopeDeliverables ||
@@ -2245,6 +2257,54 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                       {fieldErrors.locality ? <Text style={styles.inlineErrorText}>{fieldErrors.locality}</Text> : null}
                     </View>
                   </View>
+
+                  {isAssessorFlow && (
+                    <View style={{ marginTop: 10 }}>
+                      <Text style={[styles.label, { color: themeColors.text }]}>
+                        {pickLang(language, 'काम करने की जगह', 'Where can you work?', 'Kaam kahan karna hai?')}
+                        <Text style={styles.reqStar}> *</Text>
+                      </Text>
+                      <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                        {([
+                          { id: 'CITY' as const, label: pickLang(language, 'मेरा शहर', 'My City', 'Mera Shehar') },
+                          { id: 'STATE' as const, label: pickLang(language, 'मेरा राज्य', 'My State', 'Mera State') },
+                          { id: 'INDIA' as const, label: pickLang(language, 'कहीं भी (भारत)', 'Anywhere', 'Kahin Bhi') },
+                        ]).map((opt) => {
+                          const active = preferredWorkScope === opt.id;
+                          return (
+                            <TouchableOpacity
+                              key={opt.id}
+                              onPress={() => setPreferredWorkScope(opt.id)}
+                              style={{
+                                flex: 1,
+                                minWidth: 96,
+                                paddingVertical: 9,
+                                paddingHorizontal: 8,
+                                borderRadius: 10,
+                                borderWidth: 1.5,
+                                borderColor: active ? themeColors.trustBlue : themeColors.cardBorder,
+                                backgroundColor: active ? themeColors.trustBlue : themeColors.surface,
+                                alignItems: 'center',
+                              }}
+                            >
+                              <Text style={{ fontSize: 12, fontWeight: '800', color: active ? '#FFFFFF' : themeColors.text }} numberOfLines={1}>
+                                {opt.label}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                      {preferredWorkScope !== 'INDIA' && (
+                        <TextInput
+                          style={[styles.input, { backgroundColor: themeColors.inputBg, borderColor: themeColors.inputBorder, color: themeColors.text, marginTop: 8 }]}
+                          placeholder={pickLang(language, 'राज्य (जैसे: मध्य प्रदेश)', 'State (e.g. Madhya Pradesh)', 'State (e.g. MP)')}
+                          placeholderTextColor={themeColors.textMuted}
+                          value={stateName}
+                          onChangeText={setStateName}
+                        />
+                      )}
+                    </View>
+                  )}
                 </View>
 
                 {/* Optional Backup Email / Password / PIN Accordion */}
