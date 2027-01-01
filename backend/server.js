@@ -1043,7 +1043,7 @@ connectDB();
 // ---------------- API ENDPOINTS ---------------- //
 
 const EXPLICIT_FIREBASE_PROJECT_ID = cleanSecret(process.env.FIREBASE_PROJECT_ID || process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID);
-const FIREBASE_PROJECT_ID = EXPLICIT_FIREBASE_PROJECT_ID || 'setu-e786b';
+const FIREBASE_PROJECT_ID = EXPLICIT_FIREBASE_PROJECT_ID || 'sutu-in';
 const FIREBASE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 let cachedFirebaseCerts = { certs: null, expiresAt: 0 };

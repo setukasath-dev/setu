@@ -4,19 +4,19 @@ import { getAuth, Auth } from 'firebase/auth';
 export const FIREBASE_CONFIG = {
   apiKey:
     process.env.EXPO_PUBLIC_FIREBASE_API_KEY ||
-    'AIzaSyCwsHiPK1672Il8PfEETQTeO2iaNcuQN8E',
+    'AIzaSyCWQsWT_nMJ36cESEiHFFS8YgejfNDEoa0',
   authDomain:
-    process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || 'setu-e786b.firebaseapp.com',
-  projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || 'setu-e786b',
+    process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || 'sutu-in.firebaseapp.com',
+  projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || 'sutu-in',
   storageBucket:
-    process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || 'setu-e786b.firebasestorage.app',
+    process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || 'sutu-in.firebasestorage.app',
   messagingSenderId:
-    process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '739534384401',
+    process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '749201768450',
   appId:
     process.env.EXPO_PUBLIC_FIREBASE_APP_ID ||
-    '1:739534384401:web:0e0b71323492c16c1f30b0',
+    '1:749201768450:web:b24f5f9b447fdc0d8de71b',
   measurementId:
-    process.env.EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID || 'G-7D9NQN5JHR',
+    process.env.EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID || 'G-TQKXS83KCB',
 };
 
 let firebaseAppInstance: FirebaseApp;
