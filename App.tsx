@@ -1468,7 +1468,7 @@ function AppContent() {
                       {currentRole === 'CONTRACTOR'
                         ? isTurnkeyActive
                           ? pickLang(language, '🏢 टर्नकी कंपनी पोर्टल', '🏢 Turnkey Company Portal', '🏢 Turnkey Portal')
-                          : pickLang(language, '👷 कारीगर व विशेषज्ञ पोर्टल', '👷 Karigar & Specialist Portal', '👷 Karigar Portal')
+                          : pickLang(language, '💼 विशेषज्ञ पोर्टल', '💼 Specialist Portal', '💼 Specialist Portal')
                         : currentRole === 'VENDOR'
                         ? pickLang(language, '🏪 सप्लायर स्टोर पोर्टल', '🏪 Supplier Store Portal', '🏪 Supplier Portal')
                         : pickLang(language, '🛡️ सुपर एडमिन डैशबोर्ड', '🛡️ Super Admin Dashboard', '🛡️ Super Admin Hub')}
@@ -1739,7 +1739,7 @@ function AppContent() {
             return (
               <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
                 <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.textPrimary, textAlign: 'center' }}>
-                  आपकी कारीगर प्रोफाइल अभी तैयार नहीं हुई है
+                  आपकी पार्टनर प्रोफाइल अभी तैयार नहीं हुई है
                 </Text>
                 <Text style={{ fontSize: 12, color: COLORS.textSecondary, textAlign: 'center', marginTop: 6, marginBottom: 14 }}>
                   अपनी असली प्रोफाइल, फोटो व रेट कार्ड जोड़ने के लिए ऑनबोर्डिंग पूरा करें।
@@ -1752,7 +1752,7 @@ function AppContent() {
                   }}
                 >
                   <Text style={{ color: themeColors.goldCtaText, fontWeight: '900', fontSize: 14 }}>
-                    👷 अपनी कारीगर ID बनाएं ➔
+                    💼 अपनी पार्टनर ID बनाएं ➔
                   </Text>
                 </TouchableOpacity>
               </View>

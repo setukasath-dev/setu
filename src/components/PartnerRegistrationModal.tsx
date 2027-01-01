@@ -1394,10 +1394,10 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
         setuId: regResult && typeof regResult === 'object' ? regResult.setuId : undefined,
         tierLabel:
           partnerTier === 'TURNKEY_CONTRACTOR'
-            ? 'टर्नकी एजेंसी / कंपनी'
+            ? 'एजेंसी / कंपनी'
             : partnerTier === 'SUPPLIER'
             ? 'सप्लायर / स्टोर'
-            : 'कुशल कारीगर / विशेषज्ञ',
+            : 'विशेषज्ञ / प्रोफेशनल',
         name: fullName.trim() || storeName.trim(),
       });
     } finally {
@@ -1414,10 +1414,10 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
             <View style={{ flex: 1, paddingRight: 10 }}>
               <Text style={[styles.headerTitle, { color: themeColors.text }]}>
                 {partnerTier === 'TURNKEY_CONTRACTOR'
-                  ? pickLang(language, 'टर्नकी एजेंसी पंजीकरण', 'Turnkey Agency Onboarding', 'Turnkey Agency Setup')
+                  ? pickLang(language, 'एजेंसी पंजीकरण', 'Agency Onboarding', 'Agency Setup')
                   : partnerTier === 'SUPPLIER'
-                  ? pickLang(language, 'सप्लायर / स्टोर पंजीकरण', 'Supplier Store Onboarding', 'Supplier Store Setup')
-                  : pickLang(language, 'कारीगर व विशेषज्ञ पंजीकरण', 'Karigar & Pro Onboarding', 'Karigar & Pro Setup')}
+                  ? pickLang(language, 'सप्लायर पंजीकरण', 'Supplier Onboarding', 'Supplier Setup')
+                  : pickLang(language, 'विशेषज्ञ पंजीकरण', 'Specialist Onboarding', 'Specialist Setup')}
               </Text>
               <Text style={[styles.headerSub, { color: themeColors.trustBlue }]}>
                 {pickLang(
@@ -1458,7 +1458,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                 ]}
                 numberOfLines={1}
               >
-                {pickLang(language, '1. कारीगर', '1. Karigar', '1. Karigar')}
+                {pickLang(language, '1. विशेषज्ञ', '1. Specialist', '1. Specialist')}
               </Text>
             </TouchableOpacity>
 
@@ -1485,7 +1485,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                 ]}
                 numberOfLines={1}
               >
-                {pickLang(language, '2. टर्नकी एजेंसी', '2. Turnkey', '2. Turnkey')}
+                {pickLang(language, '2. एजेंसी', '2. Agency', '2. Agency')}
               </Text>
             </TouchableOpacity>
 

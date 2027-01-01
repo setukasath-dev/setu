@@ -716,7 +716,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
 
   const roleOptions: {
     id: AuthRoleTab;
-    icon: 'user' | 'wrench' | 'hammer' | 'store';
+    icon: 'user' | 'wrench' | 'hammer' | 'store' | 'briefcase';
     label: string;
   }[] = [
     {
@@ -726,13 +726,13 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
     },
     {
       id: 'KARIGAR',
-      icon: 'wrench',
-      label: pickLang(language, 'कारीगर', 'Karigar', 'Karigar'),
+      icon: 'briefcase',
+      label: pickLang(language, 'विशेषज्ञ', 'Specialist', 'Specialist'),
     },
     {
       id: 'CONTRACTOR',
       icon: 'hammer',
-      label: pickLang(language, 'टर्नकी एजेंसी', 'Agency / Contractor', 'Turnkey Agency'),
+      label: pickLang(language, 'एजेंसी', 'Agency', 'Agency'),
     },
     {
       id: 'VENDOR',
@@ -799,7 +799,7 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
               </Text>
               <Text style={[styles.brandSub, { color: colors.textMuted }]}>
                 {isPartnerPortal
-                  ? pickLang(language, 'कारीगर • एजेंसी • स्टोर', 'Karigar • Agency • Store', 'Karigar • Agency • Store')
+                  ? pickLang(language, 'विशेषज्ञ • एजेंसी • सप्लायर', 'Specialist • Agency • Supplier', 'Specialist • Agency • Supplier')
                   : pickLang(language, 'निर्माण & सेवा नेटवर्क', 'Build & Home Network', 'Build & Service Network')}
               </Text>
             </View>
@@ -1432,9 +1432,9 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                       style={styles.nameInput}
                       placeholder={pickLang(
                         language,
-                        'कारीगरी विधा (जैसे: बढ़ई, प्लंबर, राजमिस्त्री)',
-                        'Trade / Skill (e.g. Carpenter, Plumber, Mason)',
-                        'Skill / Trade (e.g. Plumber, Mistri, Electrician)'
+                        'स्किल / पद (जैसे: असेसर, इंजीनियर, इलेक्ट्रिशियन)',
+                        'Skill / Role (e.g. Assessor, Engineer, Electrician)',
+                        'Skill / Role (e.g. Assessor, Engineer, Electrician)'
                       )}
                       placeholderTextColor="#94A3B8"
                       value={tradeOrShop}
@@ -1521,9 +1521,9 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
                       style={styles.nameInput}
                       placeholder={pickLang(
                         language,
-                        'कारीगरी विधा (जैसे: बढ़ई, प्लंबर, राजमिस्त्री)',
-                        'Trade / Skill (e.g. Carpenter, Plumber, Mason)',
-                        'Skill / Trade (e.g. Plumber, Carpenter)'
+                        'स्किल / पद (जैसे: असेसर, इंजीनियर, इलेक्ट्रिशियन)',
+                        'Skill / Role (e.g. Assessor, Engineer, Electrician)',
+                        'Skill / Role (e.g. Assessor, Engineer, Electrician)'
                       )}
                       placeholderTextColor="#94A3B8"
                       value={tradeOrShop}
