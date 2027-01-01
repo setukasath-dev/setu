@@ -22,13 +22,14 @@ import { pushBackHandler } from '../utils/webBackHandler';
 import { SetuIcon } from '../components/SetuIcon';
 import { PortalDialogBackdrop } from '../components/FullPageOverlay';
 import { AdminAgentConsole, PendingHeroSignal } from '../components/AdminAgentConsole';
+import { AdminAssessorOpsTab } from '../components/admin/AdminAssessorOpsTab';
 import { SERVICE_CATEGORIES, PROJECT_SERVICE_CATEGORIES } from '../data/serviceCatalog';
 import { supplyGroups } from '../data/supplyCatalog';
 import { buildDefaultCategoryConfig, PlatformCategoryConfig } from '../../shared/categoryPolicy';
 import { setCategoryVisibilityConfig, getCategoryVisibilityConfig } from '../utils/categoryConfigStore';
 import { JobPostItem } from '../data/mockData';
 
-type AdminTab = 'OVERVIEW' | 'CATEGORIES' | 'OPERATIONS' | 'SYSTEM_APIS' | 'DIRECTORY' | 'HERO_AI';
+type AdminTab = 'OVERVIEW' | 'ASSESSOR_OPS' | 'CATEGORIES' | 'OPERATIONS' | 'SYSTEM_APIS' | 'DIRECTORY' | 'HERO_AI';
 
 interface KycApplication {
   id: string;
@@ -205,6 +206,19 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
     budget: '',
     requiredSkillsText: '',
     description: '',
+    sector: 'Skill Development',
+    assignmentType: 'SKILL_ASSESSMENT',
+    workMode: 'DISTRICT' as 'DISTRICT' | 'STATE' | 'PAN_INDIA' | 'REMOTE',
+    state: '',
+    startDate: '',
+    endDate: '',
+    assessmentFee: '',
+    taDaPolicy: '',
+    travelRequired: false,
+    accommodationProvided: false,
+    paymentTerms: '',
+    qualificationRequired: '',
+    minExperienceYears: '',
   });
   const [jobModNotesMap, setJobModNotesMap] = useState<Record<string, string>>({});
   const [jobModLock, setJobModLock] = useState<Record<string, boolean>>({});
@@ -607,6 +621,7 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
             <View style={styles.adminTabsRow}>
               {[
                 { key: 'OVERVIEW' as AdminTab, label: '📊 अवलोकन & KYC' },
+                { key: 'ASSESSOR_OPS' as AdminTab, label: '📋 Assessor Ops' },
                 { key: 'CATEGORIES' as AdminTab, label: '🗂️ कैटेगरी कंट्रोल' },
                 { key: 'OPERATIONS' as AdminTab, label: '🛡️ मॉडरेशन, टिकट व लेज़र' },
                 { key: 'SYSTEM_APIS' as AdminTab, label: '🔑 API व सिस्टम हब' },
@@ -639,6 +654,11 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
             </View>
           </ScrollView>
         </View>
+
+        {/* TAB 1B: ASSESSOR ASSIGNMENT LIFECYCLE & AUTHORIZED UTR PAYMENT VERIFICATION */}
+        {activeTab === 'ASSESSOR_OPS' && (
+          <AdminAssessorOpsTab isHi={language === 'hi'} />
+        )}
 
         {/* TAB 1C: PARTNER & SERVICE CATEGORY VISIBILITY CONTROL (HIDE / UNHIDE / ASSIGN) */}
         {activeTab === 'CATEGORIES' && (
@@ -1737,6 +1757,111 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
                   onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, description: v }))}
                 />
 
+                {officialJobForm.category === 'audit_assessment' && (
+                  <View style={{ backgroundColor: '#EEF2FF', borderRadius: 10, padding: 10, gap: 8, borderWidth: 1, borderColor: '#C7D2FE' }}>
+                    <Text style={{ fontSize: 12, fontWeight: '900', color: '#3730A3' }}>Assessor Marketplace Terms</Text>
+                    <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                      {(['DISTRICT', 'STATE', 'PAN_INDIA', 'REMOTE'] as const).map((wm) => (
+                        <TouchableOpacity
+                          key={wm}
+                          onPress={() => setOfficialJobForm((p) => ({ ...p, workMode: wm }))}
+                          style={{
+                            paddingHorizontal: 9,
+                            paddingVertical: 5,
+                            borderRadius: 999,
+                            backgroundColor: officialJobForm.workMode === wm ? '#4F46E5' : '#FFFFFF',
+                            borderWidth: 1,
+                            borderColor: '#C7D2FE',
+                          }}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: officialJobForm.workMode === wm ? '#FFFFFF' : '#0F172A' }}>{wm}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      <TextInput
+                        style={[styles.adminInput, { flex: 1, backgroundColor: '#FFFFFF', color: '#0F172A' }]}
+                        placeholder="State"
+                        placeholderTextColor="#94A3B8"
+                        value={officialJobForm.state}
+                        onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, state: v }))}
+                      />
+                      <TextInput
+                        style={[styles.adminInput, { flex: 1, backgroundColor: '#FFFFFF', color: '#0F172A' }]}
+                        placeholder="Sector (e.g. Skill Development)"
+                        placeholderTextColor="#94A3B8"
+                        value={officialJobForm.sector}
+                        onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, sector: v }))}
+                      />
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      <TextInput
+                        style={[styles.adminInput, { flex: 1, backgroundColor: '#FFFFFF', color: '#0F172A' }]}
+                        placeholder="Start YYYY-MM-DD"
+                        placeholderTextColor="#94A3B8"
+                        value={officialJobForm.startDate}
+                        onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, startDate: v }))}
+                      />
+                      <TextInput
+                        style={[styles.adminInput, { flex: 1, backgroundColor: '#FFFFFF', color: '#0F172A' }]}
+                        placeholder="End YYYY-MM-DD"
+                        placeholderTextColor="#94A3B8"
+                        value={officialJobForm.endDate}
+                        onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, endDate: v }))}
+                      />
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      <TextInput
+                        style={[styles.adminInput, { flex: 1, backgroundColor: '#FFFFFF', color: '#0F172A' }]}
+                        placeholder="Assessment Fee ₹"
+                        placeholderTextColor="#94A3B8"
+                        keyboardType="numeric"
+                        value={officialJobForm.assessmentFee}
+                        onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, assessmentFee: v.replace(/\D/g, '') }))}
+                      />
+                      <TextInput
+                        style={[styles.adminInput, { flex: 1, backgroundColor: '#FFFFFF', color: '#0F172A' }]}
+                        placeholder="Min Exp (yrs)"
+                        placeholderTextColor="#94A3B8"
+                        keyboardType="numeric"
+                        value={officialJobForm.minExperienceYears}
+                        onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, minExperienceYears: v.replace(/\D/g, '') }))}
+                      />
+                    </View>
+                    <TextInput
+                      style={[styles.adminInput, { backgroundColor: '#FFFFFF', color: '#0F172A' }]}
+                      placeholder="TA/DA Policy (e.g. Actual travel + ₹600/day DA)"
+                      placeholderTextColor="#94A3B8"
+                      value={officialJobForm.taDaPolicy}
+                      onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, taDaPolicy: v }))}
+                    />
+                    <TextInput
+                      style={[styles.adminInput, { backgroundColor: '#FFFFFF', color: '#0F172A' }]}
+                      placeholder="Payment Terms (e.g. 7 working days post verification)"
+                      placeholderTextColor="#94A3B8"
+                      value={officialJobForm.paymentTerms}
+                      onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, paymentTerms: v }))}
+                    />
+                    <TextInput
+                      style={[styles.adminInput, { backgroundColor: '#FFFFFF', color: '#0F172A' }]}
+                      placeholder="Required Qualification (e.g. B.Tech / Graduate)"
+                      placeholderTextColor="#94A3B8"
+                      value={officialJobForm.qualificationRequired}
+                      onChangeText={(v) => setOfficialJobForm((p) => ({ ...p, qualificationRequired: v }))}
+                    />
+                    <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Switch value={officialJobForm.travelRequired} onValueChange={(v) => setOfficialJobForm((p) => ({ ...p, travelRequired: v }))} />
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F172A' }}>Travel Req.</Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Switch value={officialJobForm.accommodationProvided} onValueChange={(v) => setOfficialJobForm((p) => ({ ...p, accommodationProvided: v }))} />
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F172A' }}>Stay Included</Text>
+                      </View>
+                    </View>
+                  </View>
+                )}
+
                 <TouchableOpacity
                   disabled={officialJobSubmitting}
                   style={{ backgroundColor: '#EAB308', borderRadius: 10, paddingVertical: 12, alignItems: 'center', minHeight: 46, justifyContent: 'center' }}
@@ -1758,6 +1883,24 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
                         budget: officialJobForm.budget ? Number(officialJobForm.budget) : null,
                         requiredSkillsText: officialJobForm.requiredSkillsText.trim(),
                         description: officialJobForm.description.trim() || officialJobForm.title.trim(),
+                        ...(officialJobForm.category === 'audit_assessment'
+                          ? {
+                              sector: officialJobForm.sector,
+                              assignmentType: officialJobForm.assignmentType,
+                              workMode: officialJobForm.workMode,
+                              state: officialJobForm.state.trim(),
+                              startDate: officialJobForm.startDate.trim(),
+                              endDate: officialJobForm.endDate.trim(),
+                              assessmentFee: officialJobForm.assessmentFee ? Number(officialJobForm.assessmentFee) : null,
+                              taDaPolicy: officialJobForm.taDaPolicy.trim(),
+                              travelRequired: officialJobForm.travelRequired,
+                              accommodationProvided: officialJobForm.accommodationProvided,
+                              paymentTerms: officialJobForm.paymentTerms.trim(),
+                              qualificationRequired: officialJobForm.qualificationRequired.trim(),
+                              minExperienceYears: officialJobForm.minExperienceYears ? Number(officialJobForm.minExperienceYears) : 0,
+                              assignmentScope: officialJobForm.description.trim(),
+                            }
+                          : {}),
                       });
                       if (res?.success) {
                         showAppToast('✅ SETU Official जॉब लाइव हुई', `सिर्फ ${officialJobForm.category} श्रेणी के पार्टनर को दिखेगी!`, 'success');
@@ -2442,6 +2585,42 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
                             </TouchableOpacity>
                           ))}
                         </View>
+                        {Array.isArray(fp.assessorDocuments) && fp.assessorDocuments.length > 0 && Boolean(fp.contractorId) && (
+                          <View style={{ marginTop: 6, gap: 6 }}>
+                            <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F172A' }}>Document Vault Status</Text>
+                            {fp.assessorDocuments.map((doc: any) => (
+                              <View key={doc.id} style={{ backgroundColor: '#FFFFFF', borderRadius: 8, padding: 8, borderWidth: 1, borderColor: '#CBD5E1', gap: 4 }}>
+                                <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F172A' }}>
+                                  {doc.title || doc.docType} — {doc.status}
+                                </Text>
+                                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                                  {(['VERIFIED', 'REJECTED', 'EXPIRED'] as const).map((st) => (
+                                    <TouchableOpacity
+                                      key={st}
+                                      style={{
+                                        paddingHorizontal: 9,
+                                        paddingVertical: 4,
+                                        borderRadius: 6,
+                                        backgroundColor: st === 'VERIFIED' ? '#047857' : st === 'REJECTED' ? '#B91C1C' : '#64748B',
+                                      }}
+                                      onPress={async () => {
+                                        const r = await ApiService.updateAdminAssessorDocStatus(fp.contractorId, doc.id, { status: st });
+                                        if (r?.success) {
+                                          showAppToast(`Doc ${st}`, doc.title || doc.docType, 'success');
+                                          void loadLiveMetrics();
+                                        } else {
+                                          showAppAlert('Error', r?.error || 'Update failed');
+                                        }
+                                      }}
+                                    >
+                                      <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>{st}</Text>
+                                    </TouchableOpacity>
+                                  ))}
+                                </View>
+                              </View>
+                            ))}
+                          </View>
+                        )}
                       </View>
                     ) : (
                       <Text style={{ fontSize: 12, color: themeColors.textSecondary }}>
