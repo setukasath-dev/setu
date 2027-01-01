@@ -2157,28 +2157,40 @@ export const ApiService = {
     });
   },
 
-  getAdminKycDocumentDataUrl: async (
+  getAdminKycDocumentResult: async (
     kycId: string,
     docType?: 'aadhaar' | 'pan' | 'resume' | 'degree' | 'license'
-  ): Promise<string | null> => {
+  ): Promise<{ url: string | null; error?: string }> => {
     try {
       const headers = ApiService.getHeaders();
       const qs = docType && docType !== 'aadhaar' ? `?doc=${encodeURIComponent(docType)}` : '';
       const res = await fetchWithTimeout(`${API_BASE_URL}/admin/kyc/${encodeURIComponent(kycId)}/document${qs}`, { headers }, 15000);
-      if (!res.ok) return null;
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        return { url: null, error: errJson?.error };
+      }
       const blob = await res.blob();
       if (typeof FileReader !== 'undefined') {
-        return await new Promise((resolve) => {
+        const dataUrl = await new Promise<string | null>((resolve) => {
           const fr = new FileReader();
           fr.onloadend = () => resolve(typeof fr.result === 'string' ? fr.result : null);
           fr.onerror = () => resolve(null);
           fr.readAsDataURL(blob);
         });
+        return { url: dataUrl };
       }
-      return null;
-    } catch {
-      return null;
+      return { url: null };
+    } catch (e: any) {
+      return { url: null, error: e?.message };
     }
+  },
+
+  getAdminKycDocumentDataUrl: async (
+    kycId: string,
+    docType?: 'aadhaar' | 'pan' | 'resume' | 'degree' | 'license'
+  ): Promise<string | null> => {
+    const out = await ApiService.getAdminKycDocumentResult(kycId, docType);
+    return out.url;
   },
 
   parseVoiceForm: async (payload: {

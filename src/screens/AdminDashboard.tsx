@@ -2569,15 +2569,18 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
                               key={d.key}
                               style={{ backgroundColor: '#1D4ED8', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 }}
                               onPress={async () => {
-                                const url = await ApiService.getAdminKycDocumentDataUrl(inspectedKyc.id, d.key);
-                                if (!url) {
-                                  showAppAlert('त्रुटि', `${d.label} फाइल लोड नहीं हो सकी (अस्थायी सर्वर स्टोरेज या अनुपलब्ध)।`);
+                                const docOut = await ApiService.getAdminKycDocumentResult(inspectedKyc.id, d.key);
+                                if (!docOut.url) {
+                                  showAppAlert(
+                                    'दस्तावेज़ उपलब्ध नहीं',
+                                    docOut.error || `${d.label} फाइल लोड नहीं हो सकी।`
+                                  );
                                   return;
                                 }
-                                if (typeof window !== 'undefined' && url.startsWith('data:application/pdf')) {
-                                  window.open(url, '_blank');
+                                if (typeof window !== 'undefined' && docOut.url.startsWith('data:application/pdf')) {
+                                  window.open(docOut.url, '_blank');
                                 } else {
-                                  setKycDocViewer({ title: `${inspectedKyc.name} — ${d.label}`, url });
+                                  setKycDocViewer({ title: `${inspectedKyc.name} — ${d.label}`, url: docOut.url });
                                 }
                               }}
                             >

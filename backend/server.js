@@ -448,6 +448,77 @@ async function uploadBufferToCloudinary({ buffer, mimeType, publicId, isKycDoc, 
   };
 }
 
+async function fetchCloudinaryPrivateBuffer(assetId) {
+  const cfg = getCloudinaryConfig();
+  if (!cfg || !assetId) return { ok: false, status: 503, error: 'Cloudinary credentials are not configured.' };
+
+  // Step 1: Resolve real public_id, resource_type, format & type via Cloudinary Admin API (works for ALL cld_asset: docs!)
+  const basicAuth = Buffer.from(`${cfg.apiKey}:${cfg.apiSecret}`).toString('base64');
+  const metaUrl = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/resources/by_asset_ids?asset_ids=${encodeURIComponent(assetId)}`;
+  let meta = null;
+  try {
+    const metaResp = await fetch(metaUrl, {
+      headers: { Authorization: `Basic ${basicAuth}` },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (metaResp.ok) {
+      const metaJson = await metaResp.json().catch(() => null);
+      meta = Array.isArray(metaJson?.resources) ? metaJson.resources[0] : null;
+    }
+  } catch {
+    meta = null;
+  }
+
+  if (meta && meta.public_id) {
+    const rType = meta.resource_type || 'image';
+    const dType = meta.type || 'authenticated';
+    const timestamp = Math.floor(Date.now() / 1000);
+    const expiresAt = timestamp + 300;
+    const signParams = {
+      expires_at: expiresAt,
+      public_id: meta.public_id,
+      timestamp,
+      type: dType,
+      ...(meta.format && rType !== 'raw' ? { format: meta.format } : {}),
+    };
+    const signature = signCloudinaryParams(signParams, cfg.apiSecret);
+    const qs = new URLSearchParams({
+      api_key: cfg.apiKey,
+      expires_at: String(expiresAt),
+      public_id: meta.public_id,
+      timestamp: String(timestamp),
+      type: dType,
+      ...(meta.format && rType !== 'raw' ? { format: meta.format } : {}),
+      signature,
+    });
+    const dlUrl = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/${encodeURIComponent(rType)}/download?${qs.toString()}`;
+    const upstream = await fetch(dlUrl, { signal: AbortSignal.timeout(15000) });
+    if (upstream.ok) {
+      const cType =
+        upstream.headers.get('content-type') ||
+        (rType === 'raw' ? 'application/pdf' : meta.format ? `image/${meta.format === 'jpg' ? 'jpeg' : meta.format}` : 'application/octet-stream');
+      return { ok: true, contentType: cType, buffer: Buffer.from(await upstream.arrayBuffer()) };
+    }
+    // Fallback for authenticated CDN delivery if raw/download endpoint rejects
+    if (meta.secure_url && rType !== 'raw') {
+      const sigTok = signCloudinaryParams({ public_id: meta.public_id, timestamp }, cfg.apiSecret);
+      const retry = await fetch(meta.secure_url, {
+        headers: { Authorization: `Basic ${basicAuth}`, 'X-Setu-Sig': sigTok },
+        signal: AbortSignal.timeout(12000),
+      }).catch(() => null);
+      if (retry && retry.ok) {
+        return {
+          ok: true,
+          contentType: retry.headers.get('content-type') || 'application/octet-stream',
+          buffer: Buffer.from(await retry.arrayBuffer()),
+        };
+      }
+    }
+  }
+
+  return { ok: false, status: 404, error: 'Document not found in Cloudinary private vault.' };
+}
+
 function buildCloudinaryAssetDownloadUrl(assetId) {
   const cfg = getCloudinaryConfig();
   if (!cfg || !assetId) return null;
@@ -2472,6 +2543,10 @@ app.post('/api/upload', optionalAuth, aiRateLimiter('upload', 20), async (req, r
           if (isKycDoc) {
             const ref = cld.assetId ? `cld_asset:${cld.assetId}` : safeName;
             recordPrivateOwner(ref);
+            const signedImmediate =
+              req.user?.userId && typeof signPrivateFilePreviewUrl === 'function'
+                ? signPrivateFilePreviewUrl(ref, req.user.userId, 300).url
+                : `/api/files/private/${encodeURIComponent(ref)}`;
             return res.json({
               success: true,
               message: 'दस्तावेज / फोटो क्लाउड प्राइवेट वॉल्ट में सुरक्षित अपलोड हुआ।',
@@ -2479,7 +2554,7 @@ app.post('/api/upload', optionalAuth, aiRateLimiter('upload', 20), async (req, r
               isPrivate: true,
               filename: safeName,
               privateRef: ref,
-              url: `/api/files/private/${encodeURIComponent(ref)}`,
+              url: signedImmediate,
               sizeBytes: buffer.length,
             });
           }
@@ -2660,16 +2735,10 @@ app.get('/api/files/private/:ref', optionalAuth, async (req, res) => {
 
     if (rawRef.startsWith('cld_asset:')) {
       const assetId = rawRef.slice('cld_asset:'.length).trim();
-      const signedDownloadUrl = buildCloudinaryAssetDownloadUrl(assetId);
-      if (!signedDownloadUrl) {
-        return res.status(503).json({ error: 'Cloudinary credentials are not configured.' });
-      }
-      const upstream = await fetch(signedDownloadUrl, { signal: AbortSignal.timeout(15000) });
-      if (!upstream.ok) return res.status(404).json({ error: 'Document not found in private cloud vault.' });
-      const cType = upstream.headers.get('content-type') || 'application/octet-stream';
-      const arrBuf = await upstream.arrayBuffer();
-      res.setHeader('Content-Type', cType);
-      return res.send(Buffer.from(arrBuf));
+      const dl = await fetchCloudinaryPrivateBuffer(assetId);
+      if (!dl.ok) return res.status(dl.status || 404).json({ error: dl.error });
+      res.setHeader('Content-Type', dl.contentType);
+      return res.send(dl.buffer);
     }
 
     const filePath = path.join(PRIVATE_UPLOADS_DIR, path.basename(rawRef));
@@ -2719,8 +2788,42 @@ app.get('/api/admin/kyc/:id/document', requireAuth, requireRole('ADMIN'), async 
     else if (docKey === 'license') selectedPath = fp.tradeLicenseUrl || '';
     else selectedPath = kyc?.docFilePath || fp.aadhaarDocRef || '';
 
+    // Always prefer latest synced Contractor Vault doc if KYC row is blank or holds a dead pre-Cloudinary filename
+    if (kyc?.userId || kyc?.contractorId) {
+      let ownC = null;
+      if (getDbStatus().isMongoConnected) {
+        const cOr = [];
+        if (kyc.contractorId) cOr.push({ customId: kyc.contractorId });
+        if (kyc.userId) cOr.push({ userId: String(kyc.userId) });
+        if (cOr.length > 0) ownC = await models.Contractor.findOne({ $or: cOr }).lean();
+      } else {
+        const ld = readLocalDb();
+        ownC = (ld.contractors || []).find(
+          (c) => (kyc.contractorId && (c.customId === kyc.contractorId || c.id === kyc.contractorId)) || (kyc.userId && String(c.userId || '') === String(kyc.userId))
+        );
+      }
+      if (ownC) {
+        let cRef = '';
+        if (docKey === 'resume') cRef = ownC.resumeUrl || '';
+        else if (docKey === 'pan') cRef = ownC.panDocUrl || '';
+        else if (docKey === 'degree' || docKey === 'marksheet') cRef = ownC.degreeMarksheetUrl || '';
+        else if (docKey === 'license') cRef = ownC.tradeLicenseUrl || '';
+        else cRef = ownC.aadhaarDocRef || '';
+        if (cRef && (!selectedPath || (!String(selectedPath).startsWith('cld_asset:') && String(cRef).startsWith('cld_asset:')))) {
+          selectedPath = cRef;
+        }
+        // Also check assessorDocuments array if top-level field is blank
+        if (!selectedPath && Array.isArray(ownC.assessorDocuments)) {
+          const wantTypes =
+            docKey === 'resume' ? ['RESUME'] : docKey === 'pan' ? ['PAN'] : docKey === 'degree' || docKey === 'marksheet' ? ['DEGREE', 'MARKSHEET'] : ['AADHAAR'];
+          const foundDoc = ownC.assessorDocuments.find((d) => wantTypes.includes(String(d.docType || '').toUpperCase()) && d.fileRef);
+          if (foundDoc) selectedPath = foundDoc.fileRef;
+        }
+      }
+    }
+
     if (!kyc || !selectedPath) {
-      return res.status(404).json({ error: 'दस्तावेज नहीं मिला।' });
+      return res.status(404).json({ error: 'यह दस्तावेज़ अभी अपलोड नहीं है।' });
     }
     if (isSafeExternalUrl(selectedPath) && !String(selectedPath).startsWith('cld_asset:')) {
       return res.redirect(selectedPath);
@@ -2728,24 +2831,22 @@ app.get('/api/admin/kyc/:id/document', requireAuth, requireRole('ADMIN'), async 
 
     if (String(selectedPath).startsWith('cld_asset:')) {
       const assetId = String(selectedPath).slice('cld_asset:'.length).trim();
-      const signedDownloadUrl = buildCloudinaryAssetDownloadUrl(assetId);
-      if (!signedDownloadUrl) {
-        return res.status(503).json({ error: 'Cloudinary क्रेडेंशियल कॉन्फ़िगर नहीं हैं।' });
+      const dl = await fetchCloudinaryPrivateBuffer(assetId);
+      if (!dl.ok) {
+        return res.status(dl.status || 404).json({ error: dl.error || 'क्लाउड वॉल्ट में दस्तावेज़ नहीं मिला।' });
       }
-      const upstream = await fetch(signedDownloadUrl, { signal: AbortSignal.timeout(15000) });
-      if (!upstream.ok) {
-        return res.status(404).json({ error: 'क्लाउड वॉल्ट में दस्तावेज नहीं मिला।' });
-      }
-      const cType = upstream.headers.get('content-type') || 'application/octet-stream';
-      const arrBuf = await upstream.arrayBuffer();
-      res.setHeader('Content-Type', cType);
+      res.setHeader('Content-Type', dl.contentType);
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      return res.send(Buffer.from(arrBuf));
+      res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+      return res.send(dl.buffer);
     }
 
     const filePath = path.join(PRIVATE_UPLOADS_DIR, path.basename(selectedPath));
     if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ error: 'सुरक्षित दस्तावेज फाइल डिस्क पर नहीं मिली।' });
+      return res.status(404).json({
+        code: 'LEGACY_TEMP_FILE_MISSING',
+        error: 'यह पुरानी फ़ाइल Cloudinary सेटअप से पहले अस्थायी सर्वर पर अपलोड हुई थी। कृपया पार्टनर से Profile → Document Vault में दोबारा अपलोड करने को कहें।',
+      });
     }
 
     res.sendFile(filePath);
