@@ -89,7 +89,17 @@ export interface AssessorOwnerProfile {
   aadhaarMasked: string;
   hasDob: boolean;
   hasBankOrUpi: boolean;
-  assessorDocuments: AssessorDocumentItem[];
+  bankMasked?: string;
+  upiMasked?: string;
+  ifscCode?: string;
+  savedJobIds?: string[];
+  aadhaarConsent?: {
+    accepted: boolean;
+    altIdType: string;
+    acceptedAt: string;
+    version: string;
+  };
+  assessorDocuments: (AssessorDocumentItem & { warnings?: string[] })[];
   legacyDocs: {
     hasResume: boolean;
     hasPan: boolean;
@@ -141,12 +151,32 @@ export interface AssessorAssignment {
   paymentVerificationRef: string;
   paymentApprovedAt: string;
   paymentVerifiedAt: string;
+  cancellationReason?: string;
+  dispute?: {
+    status: 'NONE' | 'OPEN' | 'UNDER_REVIEW' | 'RESOLVED';
+    reason: string;
+    raisedAt: string;
+    resolvedAt: string;
+    resolutionNote: string;
+  };
   timeline: { status: string; label: string; note?: string; actorRole: string; timestamp: string }[];
 }
 
 export interface AssessorPaymentsData {
   gatewayIntegrated: boolean;
   gatewayNotice: string;
+  feePolicy?: {
+    version: string;
+    policyConfirmed: boolean;
+    scopeStatus?: string;
+    introFreeDays?: number;
+    proposedPostTrialPercent?: number;
+    proposedPostTrialCapInr?: number;
+    chargedDuringPreview?: number;
+    summaryHi?: string;
+    summaryEn?: string;
+    summaryHg?: string;
+  } | null;
   summary: {
     totalEarned: number;
     pendingSettlement: number;
@@ -174,7 +204,30 @@ export interface AssessorPaymentsData {
   }[];
 }
 
-export const ASSESSOR_PALETTE = {
+export interface AssessorPalette {
+  navy: string;
+  navySoft: string;
+  indigo: string;
+  indigoSoft: string;
+  indigoBorder: string;
+  white: string;
+  bg: string;
+  surfaceAlt: string;
+  border: string;
+  text: string;
+  textMuted: string;
+  success: string;
+  successBg: string;
+  warning: string;
+  warningBg: string;
+  danger: string;
+  dangerBg: string;
+  info: string;
+  infoBg: string;
+  isDark?: boolean;
+}
+
+export const ASSESSOR_PALETTE: AssessorPalette = {
   navy: '#0F172A',
   navySoft: '#1E293B',
   indigo: '#4F46E5',
@@ -194,7 +247,40 @@ export const ASSESSOR_PALETTE = {
   dangerBg: '#FEF2F2',
   info: '#1D4ED8',
   infoBg: '#EFF6FF',
+  isDark: false,
 };
+
+export function getAssessorPalette(isDark: boolean): AssessorPalette {
+  if (!isDark) return ASSESSOR_PALETTE;
+  return {
+    navy: '#F1F5F9',
+    navySoft: '#1E293B',
+    indigo: '#818CF8',
+    indigoSoft: 'rgba(99,102,241,0.18)',
+    indigoBorder: 'rgba(129,140,248,0.36)',
+    white: '#151F32',
+    bg: '#0B1120',
+    surfaceAlt: '#1E293B',
+    border: 'rgba(148,163,184,0.18)',
+    text: '#F1F5F9',
+    textMuted: '#94A3B8',
+    success: '#34D399',
+    successBg: 'rgba(16,185,129,0.16)',
+    warning: '#FBBF24',
+    warningBg: 'rgba(245,158,11,0.16)',
+    danger: '#F87171',
+    dangerBg: 'rgba(239,68,68,0.16)',
+    info: '#60A5FA',
+    infoBg: 'rgba(59,130,246,0.16)',
+    isDark: true,
+  };
+}
+
+export function trAssessor(language: Language | string | undefined, hi: string, en: string, hg?: string): string {
+  if (language === 'hi') return hi;
+  if (language === 'hinglish') return hg || en;
+  return en;
+}
 
 export const SUGGESTED_ASSESSOR_SKILLS = [
   'Skill Assessment',
@@ -429,7 +515,22 @@ export function evaluateAssessorJobMatch(job: JobPostItem & Record<string, any>,
     gaps.push(isHi ? `${reqExp}+ वर्ष अनुभव आवश्यक` : `Requires ${reqExp}+ yrs experience`);
   }
 
-  // 4. Qualification check
+  // 4. Skills alignment
+  const reqSkills: string[] = Array.isArray(job.requiredSkills) ? job.requiredSkills : [];
+  const userSkills = cleanAssessorSkills(profile.skills || []).map((x) => x.toLowerCase());
+  const matchedSkill = reqSkills.find((rs) =>
+    userSkills.some((us) => us.includes(String(rs).toLowerCase()) || String(rs).toLowerCase().includes(us))
+  );
+  if (reqSkills.length > 0) {
+    if (matchedSkill) {
+      score += 10;
+      reasons.push(isHi ? `कौशल मेल: ${matchedSkill}` : `Skill match: ${matchedSkill}`);
+    } else {
+      gaps.push(isHi ? `वांछित कौशल: ${reqSkills.slice(0, 2).join(', ')}` : `Preferred skill: ${reqSkills.slice(0, 2).join(', ')}`);
+    }
+  }
+
+  // 5. Qualification check
   const reqQual = String(job.qualificationRequired || '').trim().toLowerCase();
   const userQuals = `${profile.qualification} ${profile.qualifications.map((q) => q.degree).join(' ')}`.toLowerCase();
   if (!reqQual) {
@@ -441,7 +542,7 @@ export function evaluateAssessorJobMatch(job: JobPostItem & Record<string, any>,
     gaps.push(isHi ? `योग्यता: ${job.qualificationRequired}` : `Preferred qualification: ${job.qualificationRequired}`);
   }
 
-  // 5. Verification bonus
+  // 6. Verification bonus
   if (profile.verified) {
     score += 10;
     reasons.push(isHi ? 'सत्यापित असेसर प्रोफाइल' : 'Verified assessor status');

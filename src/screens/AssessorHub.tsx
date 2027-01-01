@@ -10,16 +10,18 @@ import {
   StyleSheet,
   useWindowDimensions,
   RefreshControl,
+  Platform,
 } from 'react-native';
 import { Contractor, JobPostItem } from '../data/mockData';
 import { Language } from '../i18n/translations';
 import { ApiService } from '../services/api';
 import { SetuIcon, SetuIconName } from '../components/SetuIcon';
 import { showAppAlert, showAppToast } from '../utils/appAlert';
+import { useTheme } from '../theme/ThemeContext';
 import {
-  ASSESSOR_PALETTE as P,
   AssessorAssignment,
   AssessorOwnerProfile,
+  AssessorPalette,
   AssessorPaymentsData,
   AssessorTabId,
   cleanAssessorBio,
@@ -28,9 +30,11 @@ import {
   computeProfileCompletion,
   evaluateAssessorJobMatch,
   fmtInr,
+  getAssessorPalette,
   isAssessorJob,
   isHiLang,
   statusMeta,
+  trAssessor,
   workModeLabel,
 } from '../components/assessor/assessorTypes';
 import { AssessorProfileTab } from '../components/assessor/AssessorProfileTab';
@@ -79,6 +83,7 @@ function buildFallbackProfile(c: Contractor): AssessorOwnerProfile {
     aadhaarMasked: cleanMaskedId((c as any).aadhaarNumber || ''),
     hasDob: Boolean((c as any).dob),
     hasBankOrUpi: Boolean(c.bankAccount || c.upiId),
+    savedJobIds: Array.isArray((c as any).savedJobIds) ? (c as any).savedJobIds : [],
     assessorDocuments: Array.isArray((c as any).assessorDocuments) ? (c as any).assessorDocuments : [],
     legacyDocs: {
       hasResume: Boolean((c as any).resumeUrl),
@@ -95,8 +100,11 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
   onUpdateContractorProfile,
   onOpenAiHelper,
 }) => {
+  const { isDark } = useTheme();
+  const P = useMemo(() => getAssessorPalette(isDark), [isDark]);
+  const s = useMemo(() => makeStyles(P), [P]);
   const isHi = isHiLang(language);
-  const t = (hi: string, en: string) => (isHi ? hi : en);
+  const t = useCallback((hi: string, en: string, hg?: string) => trAssessor(language, hi, en, hg), [language]);
   const { width } = useWindowDimensions();
   const isDesktop = width >= 960;
 
@@ -106,21 +114,24 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
   const [jobs, setJobs] = useState<JobPostItem[]>([]);
   const [assignments, setAssignments] = useState<AssessorAssignment[]>([]);
   const [payments, setPayments] = useState<AssessorPaymentsData | null>(null);
+  const [recentNotifs, setRecentNotifs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
   const [togglingAvail, setTogglingAvail] = useState(false);
 
-  const loadAll = useCallback(async (isPull = false) => {
+  const loadAll = useCallback(async (isPull = false, silent = false) => {
     if (isPull) setRefreshing(true);
-    else setLoading(true);
-    setErrorMsg('');
+    else if (!silent) setLoading(true);
+    if (!silent) setErrorMsg('');
     try {
-      const [profRes, jobsRes, asgRes, payRes] = await Promise.all([
+      const [profRes, jobsRes, asgRes, payRes, notifRes] = await Promise.all([
         ApiService.getAssessorProfile().catch(() => null),
         ApiService.getJobs({ category: 'all' }).catch(() => null),
         ApiService.getAssessorAssignments().catch(() => null),
         ApiService.getAssessorPayments().catch(() => null),
+        ApiService.getNotifications().catch(() => null),
       ]);
       if (profRes?.success && profRes.profile) {
         setProfile(profRes.profile);
@@ -129,21 +140,41 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
       if (jobsRes?.success && Array.isArray(jobsRes.data)) setJobs(jobsRes.data);
       if (asgRes?.success && Array.isArray(asgRes.data)) setAssignments(asgRes.data);
       if (payRes?.success) setPayments(payRes);
+      if (notifRes?.success && Array.isArray(notifRes.notifications)) setRecentNotifs(notifRes.notifications.slice(0, 3));
       if (!profRes?.success && !jobsRes?.success && !asgRes?.success) {
-        setErrorMsg(t('डेटा लोड नहीं हो सका। पुनः प्रयास करें।', 'Unable to sync assessor workspace. Please retry.'));
+        if (!silent) setErrorMsg(t('डेटा लोड नहीं हो सका। पुनः प्रयास करें।', 'Unable to sync workspace. Please retry.', 'Data sync nahi hua. Retry karein.'));
+      } else {
+        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
       setRefreshing(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contractor.id]);
+  }, [t]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       void loadAll(false);
     }, 0);
     return () => clearTimeout(timer);
+  }, [loadAll, contractor.id]);
+
+  // Automatic background synchronization on tab focus / visibility + gentle 60s poll
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof document === 'undefined') return;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void loadAll(false, true);
+    };
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') void loadAll(false, true);
+    }, 60000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
   }, [loadAll]);
 
   const handleToggleAvailability = async (val: boolean) => {
@@ -155,10 +186,14 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
       if (res?.success && res.profile) {
         setProfile(res.profile);
         onUpdateContractorProfile?.({ available: val });
-        showAppToast(val ? t('अब उपलब्ध हैं', 'Now available') : t('अनुपलब्ध सेट किया गया', 'Marked unavailable'), '', 'info');
+        showAppToast(
+          val ? t('अब उपलब्ध हैं', 'Now available', 'Ab available hain') : t('व्यस्त सेट किया गया', 'Marked busy', 'Busy set kiya'),
+          '',
+          'info'
+        );
       } else {
         setProfile((p) => ({ ...p, available: prev }));
-        showAppAlert(t('त्रुटि', 'Error'), res?.error || t('उपलब्धता अपडेट नहीं हो सकी।', 'Could not update availability.'));
+        showAppAlert(t('त्रुटि', 'Error', 'Error'), res?.error || t('उपलब्धता अपडेट नहीं हो सकी।', 'Could not update availability.', 'Update nahi ho saka.'));
       }
     } finally {
       setTogglingAvail(false);
@@ -166,10 +201,21 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
   };
 
   const completion = useMemo(() => computeProfileCompletion(profile), [profile]);
-  const matchedJobsCount = useMemo(
+  const recommendedJobs = useMemo(
     () =>
-      jobs.filter((j) => isAssessorJob(j) && evaluateAssessorJobMatch(j as any, profile, isHi).eligible).length,
+      jobs
+        .filter((j) => isAssessorJob(j))
+        .map((j) => ({ job: j as JobPostItem & Record<string, any>, match: evaluateAssessorJobMatch(j as any, profile, isHi) }))
+        .filter((x) => x.match.eligible)
+        .sort((a, b) => b.match.score - a.match.score),
     [jobs, profile, isHi]
+  );
+  const upcomingAssignments = useMemo(
+    () =>
+      assignments
+        .filter((a) => ['ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'REVISION_REQUESTED'].includes(a.status))
+        .sort((a, b) => (a.startDate || '9999').localeCompare(b.startDate || '9999')),
+    [assignments]
   );
   const activeCount = useMemo(
     () => assignments.filter((a) => ['ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'REVISION_REQUESTED', 'SUBMITTED', 'UNDER_REVIEW'].includes(a.status)).length,
@@ -179,13 +225,17 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
     () => assignments.filter((a) => a.status === 'COMPLETED').length,
     [assignments]
   );
+  const pendingDocsCount = useMemo(
+    () => (profile.assessorDocuments || []).filter((d) => d.status === 'REJECTED' || d.status === 'EXPIRED').length,
+    [profile.assessorDocuments]
+  );
 
   const navItems: { id: AssessorTabId; icon: SetuIconName; label: string; badge?: number }[] = [
-    { id: 'DASHBOARD', icon: 'layout-dashboard', label: t('डैशबोर्ड', 'Dashboard') },
-    { id: 'MARKETPLACE', icon: 'briefcase', label: t('अवसर', 'Jobs'), badge: matchedJobsCount || undefined },
-    { id: 'ASSIGNMENTS', icon: 'clipboard-list', label: t('असाइनमेंट', 'Assignments'), badge: activeCount || undefined },
-    { id: 'PAYMENTS', icon: 'wallet', label: t('भुगतान', 'Payments') },
-    { id: 'PROFILE', icon: 'user', label: t('प्रोफाइल', 'Profile') },
+    { id: 'DASHBOARD', icon: 'layout-dashboard', label: t('डैशबोर्ड', 'Dashboard', 'Dashboard') },
+    { id: 'MARKETPLACE', icon: 'briefcase', label: t('अवसर', 'Jobs', 'Jobs'), badge: recommendedJobs.length || undefined },
+    { id: 'ASSIGNMENTS', icon: 'clipboard-list', label: t('असाइनमेंट', 'Assignments', 'Work'), badge: activeCount || undefined },
+    { id: 'PAYMENTS', icon: 'wallet', label: t('भुगतान', 'Payments', 'Payout') },
+    { id: 'PROFILE', icon: 'user', label: t('प्रोफाइल', 'Profile', 'Profile'), badge: pendingDocsCount || undefined },
   ];
 
   const handleAssignmentUpdate = (next: AssessorAssignment) => {
@@ -206,9 +256,11 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
           jobs={jobs}
           assignments={assignments}
           loading={loading}
-          isHi={isHi}
+          language={language}
+          isDark={isDark}
           onRefresh={() => loadAll(true)}
           onApplied={handleAssignmentUpdate}
+          onSavedChanged={(nextIds) => setProfile((p) => ({ ...p, savedJobIds: nextIds }))}
         />
       );
     }
@@ -217,20 +269,31 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
         <AssessorAssignmentsTab
           assignments={assignments}
           loading={loading}
-          isHi={isHi}
+          language={language}
+          isDark={isDark}
           onUpdated={handleAssignmentUpdate}
         />
       );
     }
     if (tab === 'PAYMENTS') {
-      return <AssessorPaymentsTab data={payments} loading={loading} isHi={isHi} />;
+      return (
+        <AssessorPaymentsTab
+          data={payments}
+          profile={profile}
+          loading={loading}
+          language={language}
+          isDark={isDark}
+          onGoProfile={() => setTab('PROFILE')}
+        />
+      );
     }
     if (tab === 'PROFILE') {
       return (
         <AssessorProfileTab
           key={profileLoaded ? `loaded_${profile.id}` : `fallback_${profile.id}`}
           profile={profile}
-          isHi={isHi}
+          language={language}
+          isDark={isDark}
           onProfileUpdated={(next) => {
             setProfile(next);
             onUpdateContractorProfile?.({
@@ -248,20 +311,32 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
       );
     }
 
-    // COMPACT OVERVIEW DASHBOARD
     return (
-      <View style={{ gap: 14 }}>
+      <View style={{ gap: 12 }}>
         {Boolean(errorMsg) && (
           <View style={s.errBanner}>
             <SetuIcon name="alert" size={16} color={P.danger} />
             <Text style={s.errText}>{errorMsg}</Text>
             <TouchableOpacity onPress={() => void loadAll(false)}>
-              <Text style={s.retryText}>{t('पुनः प्रयास', 'Retry')}</Text>
+              <Text style={s.retryText}>{t('पुनः प्रयास', 'Retry', 'Retry')}</Text>
             </TouchableOpacity>
           </View>
         )}
 
-        {/* Verification & Profile Hero Card */}
+        {pendingDocsCount > 0 && (
+          <TouchableOpacity style={s.warnBanner} onPress={() => setTab('PROFILE')}>
+            <SetuIcon name="alert" size={16} color={P.warning} />
+            <Text style={s.warnText}>
+              {t(
+                `${pendingDocsCount} दस्तावेज़ अस्वीकृत या समाप्त — अपडेट करें।`,
+                `${pendingDocsCount} document(s) rejected or expired — tap to update.`,
+                `${pendingDocsCount} doc rejected ya expired hai — update karein.`
+              )}
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        {/* Compact Profile & Verification Hero */}
         <View style={s.heroCard}>
           <View style={s.heroTop}>
             {profile.avatar ? (
@@ -271,36 +346,35 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
                 <Text style={s.avatarLetter}>{(profile.name || 'A').trim().charAt(0).toUpperCase()}</Text>
               </View>
             )}
-            <View style={{ flex: 1, minWidth: 0 }}>
+            <View style={{ flex: 1, minWidth: 140 }}>
               <Text style={s.heroName} numberOfLines={1}>{profile.name}</Text>
               <Text style={s.heroSub} numberOfLines={1}>
-                {[profile.qualification || t('स्वतंत्र असेसर', 'Independent Assessor'), profile.city, workModeLabel(profile.preferredWorkScope, isHi)].filter(Boolean).join(' • ')}
+                {[profile.qualification || t('असेसर', 'Assessor', 'Assessor'), profile.city, workModeLabel(profile.preferredWorkScope, isHi)].filter(Boolean).join(' • ')}
               </Text>
               <View style={s.badgeRow}>
                 <View style={[s.statusPill, { backgroundColor: profile.verified ? P.successBg : P.warningBg }]}>
                   <SetuIcon name={profile.verified ? 'shield-check' : 'clock'} size={12} color={profile.verified ? P.success : P.warning} />
                   <Text style={[s.statusPillText, { color: profile.verified ? P.success : P.warning }]}>
-                    {profile.verified ? t('सत्यापित असेसर', 'Verified Assessor') : t('सत्यापन लंबित', 'Verification Pending')}
+                    {profile.verified ? t('सत्यापित', 'Verified', 'Verified') : t('सत्यापन लंबित', 'Pending Review', 'Pending')}
                   </Text>
                 </View>
               </View>
             </View>
             <View style={s.availBox}>
-              <Text style={s.availLabel}>{profile.available ? t('उपलब्ध', 'Available') : t('व्यस्त', 'Busy')}</Text>
+              <Text style={s.availLabel}>{profile.available ? t('उपलब्ध', 'Available', 'Available') : t('व्यस्त', 'Busy', 'Busy')}</Text>
               <Switch
                 value={profile.available}
                 disabled={togglingAvail}
                 onValueChange={(v) => void handleToggleAvailability(v)}
-                trackColor={{ false: '#CBD5E1', true: '#A5B4FC' }}
-                thumbColor={profile.available ? P.indigo : '#64748B'}
+                trackColor={{ false: '#64748B', true: '#6366F1' }}
+                thumbColor={profile.available ? '#FFFFFF' : '#CBD5E1'}
               />
             </View>
           </View>
 
-          {/* Profile Completion Bar */}
           <View style={s.progressWrap}>
             <View style={s.progressHead}>
-              <Text style={s.progressLabel}>{t('प्रोफाइल पूर्णता', 'Profile Completion')}</Text>
+              <Text style={s.progressLabel}>{t('प्रोफाइल पूर्णता', 'Profile Completion', 'Profile Completion')}</Text>
               <Text style={s.progressPct}>{completion.percent}%</Text>
             </View>
             <View style={s.progressTrack}>
@@ -309,7 +383,7 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
             {completion.missing.length > 0 && (
               <TouchableOpacity onPress={() => setTab('PROFILE')}>
                 <Text style={s.completeLink}>
-                  {t('पूरा करें', 'Complete')}: {completion.missing.slice(0, 3).join(', ')} →
+                  {t('पूरा करें', 'Add next', 'Complete karein')}: {completion.missing.slice(0, 3).join(', ')} →
                 </Text>
               </TouchableOpacity>
             )}
@@ -324,55 +398,79 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
         ) : (
           <View style={s.kpiGrid}>
             <TouchableOpacity style={s.kpiCard} onPress={() => setTab('MARKETPLACE')}>
-              <SetuIcon name="briefcase" size={18} color={P.indigo} />
-              <Text style={s.kpiVal}>{matchedJobsCount}</Text>
-              <Text style={s.kpiLabel}>{t('मेल खाते अवसर', 'Matched Jobs')}</Text>
+              <SetuIcon name="briefcase" size={17} color={P.indigo} />
+              <Text style={s.kpiVal}>{recommendedJobs.length}</Text>
+              <Text style={s.kpiLabel}>{t('मेल अवसर', 'Matched Jobs', 'Matched Jobs')}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={s.kpiCard} onPress={() => setTab('ASSIGNMENTS')}>
-              <SetuIcon name="clipboard-list" size={18} color={P.info} />
+              <SetuIcon name="clipboard-list" size={17} color={P.info} />
               <Text style={s.kpiVal}>{activeCount}</Text>
-              <Text style={s.kpiLabel}>{t('सक्रिय असाइनमेंट', 'Active')}</Text>
+              <Text style={s.kpiLabel}>{t('सक्रिय', 'Active', 'Active')}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={s.kpiCard} onPress={() => setTab('ASSIGNMENTS')}>
-              <SetuIcon name="check-circle" size={18} color={P.success} />
+              <SetuIcon name="check-circle" size={17} color={P.success} />
               <Text style={s.kpiVal}>{completedCount}</Text>
-              <Text style={s.kpiLabel}>{t('पूर्ण असाइनमेंट', 'Completed')}</Text>
+              <Text style={s.kpiLabel}>{t('पूर्ण', 'Completed', 'Completed')}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={s.kpiCard} onPress={() => setTab('PAYMENTS')}>
-              <SetuIcon name="trending-up" size={18} color={P.success} />
+              <SetuIcon name="trending-up" size={17} color={P.success} />
               <Text style={s.kpiVal}>{fmtInr(payments?.summary.totalEarned || 0)}</Text>
-              <Text style={s.kpiLabel}>{t('सत्यापित आय', 'Total Earnings')}</Text>
+              <Text style={s.kpiLabel}>{t('सत्यापित आय', 'Earnings', 'Earnings')}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={s.kpiCard} onPress={() => setTab('PAYMENTS')}>
-              <SetuIcon name="clock" size={18} color={P.warning} />
+              <SetuIcon name="clock" size={17} color={P.warning} />
               <Text style={s.kpiVal}>{fmtInr(payments?.summary.pendingSettlement || 0)}</Text>
-              <Text style={s.kpiLabel}>{t('लंबित भुगतान', 'Pending Payments')}</Text>
+              <Text style={s.kpiLabel}>{t('लंबित', 'Pending Pay', 'Pending Pay')}</Text>
             </TouchableOpacity>
           </View>
         )}
 
-        {/* Recent Assignments (compact, single clean CTA) */}
+        {/* Recommended Jobs */}
         <View style={s.card}>
           <View style={s.cardHead}>
-            <Text style={s.cardTitle}>{t('हालिया असाइनमेंट', 'Recent Assignments')}</Text>
-            <TouchableOpacity onPress={() => setTab('ASSIGNMENTS')}>
-              <Text style={s.linkText}>{t('सभी देखें', 'View all')}</Text>
+            <Text style={s.cardTitle}>{t('अनुशंसित अवसर', 'Recommended Jobs', 'Recommended Jobs')}</Text>
+            <TouchableOpacity onPress={() => setTab('MARKETPLACE')}>
+              <Text style={s.linkText}>{t('सभी देखें', 'View all', 'Sab dekhein')}</Text>
             </TouchableOpacity>
           </View>
-          {assignments.length === 0 ? (
-            <View style={s.emptyInner}>
-              <SetuIcon name="briefcase" size={24} color={P.textMuted} />
-              <Text style={s.emptySub}>{t('अभी कोई असाइनमेंट नहीं है।', 'No assignments yet.')}</Text>
-              <TouchableOpacity style={s.primaryBtn} onPress={() => setTab('MARKETPLACE')}>
-                <Text style={s.primaryBtnText}>{t('अवसर देखें', 'Browse Marketplace')}</Text>
+          {recommendedJobs.length === 0 ? (
+            <Text style={s.emptySub}>{t('नए स्वीकृत ऑडिट अवसर आते ही यहाँ दिखेंगे।', 'Eligible audit assignments appear here automatically.', 'Eligible jobs aate hi yahan dikhenge.')}</Text>
+          ) : (
+            recommendedJobs.slice(0, 3).map(({ job, match }) => (
+              <TouchableOpacity key={job.id} style={s.rowItem} onPress={() => setTab('MARKETPLACE')}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={s.rowTitle} numberOfLines={1}>{job.title}</Text>
+                  <Text style={s.rowSub} numberOfLines={1}>
+                    {[job.city || 'India', Number(job.assessmentFee ?? job.budget) > 0 ? fmtInr(Number(job.assessmentFee ?? job.budget)) : ''].filter(Boolean).join(' • ')}
+                  </Text>
+                </View>
+                <View style={[s.statusPill, { backgroundColor: P.successBg }]}>
+                  <Text style={[s.statusPillText, { color: P.success }]}>{match.score}%</Text>
+                </View>
               </TouchableOpacity>
+            ))
+          )}
+        </View>
+
+        {/* Upcoming Assignments */}
+        <View style={s.card}>
+          <View style={s.cardHead}>
+            <Text style={s.cardTitle}>{t('आगामी असाइनमेंट', 'Upcoming Assignments', 'Upcoming Work')}</Text>
+            <TouchableOpacity onPress={() => setTab('ASSIGNMENTS')}>
+              <Text style={s.linkText}>{t('सभी देखें', 'View all', 'Sab dekhein')}</Text>
+            </TouchableOpacity>
+          </View>
+          {upcomingAssignments.length === 0 ? (
+            <View style={s.emptyInner}>
+              <SetuIcon name="calendar" size={22} color={P.textMuted} />
+              <Text style={s.emptySub}>{t('कोई सक्रिय असाइनमेंट नहीं है।', 'No active assignments scheduled.', 'Koi active assignment nahi hai.')}</Text>
             </View>
           ) : (
-            assignments.slice(0, 4).map((a) => {
+            upcomingAssignments.slice(0, 3).map((a) => {
               const meta = statusMeta(a.status, isHi);
               return (
                 <TouchableOpacity key={a.id} style={s.rowItem} onPress={() => setTab('ASSIGNMENTS')}>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={s.rowTitle} numberOfLines={1}>{a.jobTitle}</Text>
                     <Text style={s.rowSub} numberOfLines={1}>{[a.location, a.startDate].filter(Boolean).join(' • ')}</Text>
                   </View>
@@ -384,22 +482,37 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
             })
           )}
         </View>
+
+        {/* Recent Notifications */}
+        {recentNotifs.length > 0 && (
+          <View style={s.card}>
+            <Text style={s.cardTitle}>{t('सूचनाएँ', 'Notifications', 'Notifications')}</Text>
+            {recentNotifs.map((n, i) => (
+              <View key={n.id || i} style={s.notifRow}>
+                <SetuIcon name="bell" size={14} color={P.indigo} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={s.rowTitle} numberOfLines={1}>{n.title}</Text>
+                  {Boolean(n.message) && <Text style={s.rowSub} numberOfLines={1}>{n.message}</Text>}
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
       </View>
     );
   };
 
   return (
     <View style={[s.shell, isDesktop && s.shellDesktop]}>
-      {/* Desktop Left Sidebar */}
       {isDesktop && (
         <View style={s.sidebar}>
           <View style={s.brandBox}>
             <View style={s.brandMark}>
-              <SetuIcon name="shield-check" size={18} color={P.white} />
+              <SetuIcon name="shield-check" size={18} color="#FFFFFF" />
             </View>
             <View>
               <Text style={s.brandTitle}>SETU</Text>
-              <Text style={s.brandSub}>{t('असेसर हब', 'Assessor Hub')}</Text>
+              <Text style={s.brandSub}>{t('असेसर हब', 'Assessor Hub', 'Assessor Hub')}</Text>
             </View>
           </View>
           <View style={{ gap: 4, flex: 1 }}>
@@ -411,10 +524,10 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
                   style={[s.sideItem, active && s.sideItemActive]}
                   onPress={() => setTab(item.id)}
                 >
-                  <SetuIcon name={item.icon} size={17} color={active ? P.white : '#94A3B8'} />
+                  <SetuIcon name={item.icon} size={17} color={active ? '#FFFFFF' : '#94A3B8'} />
                   <Text style={[s.sideLabel, active && s.sideLabelActive]}>{item.label}</Text>
                   {Boolean(item.badge) && (
-                    <View style={[s.navBadge, active && { backgroundColor: P.indigo }]}>
+                    <View style={[s.navBadge, active && { backgroundColor: '#4F46E5' }]}>
                       <Text style={s.navBadgeText}>{item.badge}</Text>
                     </View>
                   )}
@@ -425,33 +538,29 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
           {onOpenAiHelper && (
             <TouchableOpacity style={s.sideAiBtn} onPress={() => onOpenAiHelper('')}>
               <SetuIcon name="sparkles" size={15} color="#A5B4FC" />
-              <Text style={s.sideAiText}>{t('SETU सहायक', 'SETU Assistant')}</Text>
+              <Text style={s.sideAiText}>{t('SETU सहायक', 'SETU Assistant', 'SETU AI')}</Text>
             </TouchableOpacity>
           )}
         </View>
       )}
 
-      {/* Main Content Area */}
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={[s.content, !isDesktop && { paddingBottom: 88 }]}
+        contentContainerStyle={[s.content, !isDesktop && { paddingBottom: 84 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void loadAll(true)} tintColor={P.indigo} />}
       >
         <View style={s.inner}>
           <View style={s.pageHead}>
-            <Text style={s.pageTitle}>
-              {navItems.find((n) => n.id === tab)?.label}
-            </Text>
-            <TouchableOpacity style={s.refreshBtn} onPress={() => void loadAll(true)}>
-              <SetuIcon name="refresh" size={15} color={P.navy} />
-            </TouchableOpacity>
+            <Text style={s.pageTitle}>{navItems.find((n) => n.id === tab)?.label}</Text>
+            {Boolean(lastSyncedAt) && (
+              <Text style={s.syncText}>{t('सिंक', 'Synced', 'Synced')} {lastSyncedAt}</Text>
+            )}
           </View>
           {renderMainContent()}
         </View>
       </ScrollView>
 
-      {/* Mobile Bottom Navigation */}
       {!isDesktop && (
         <View style={s.bottomNav}>
           {navItems.map((item) => {
@@ -478,84 +587,87 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
   );
 };
 
-const s = StyleSheet.create({
-  shell: { flex: 1, backgroundColor: P.bg },
-  shellDesktop: { flexDirection: 'row' },
-  sidebar: {
-    width: 232,
-    backgroundColor: P.navy,
-    padding: 16,
-    gap: 20,
-    borderRightWidth: 1,
-    borderRightColor: P.navySoft,
-  },
-  brandBox: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
-  brandMark: { width: 36, height: 36, borderRadius: 10, backgroundColor: P.indigo, alignItems: 'center', justifyContent: 'center' },
-  brandTitle: { fontSize: 16, fontWeight: '900', color: P.white, letterSpacing: 0.4 },
-  brandSub: { fontSize: 11, fontWeight: '600', color: '#94A3B8' },
-  sideItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, paddingHorizontal: 12, borderRadius: 10 },
-  sideItemActive: { backgroundColor: P.navySoft },
-  sideLabel: { flex: 1, fontSize: 13, fontWeight: '700', color: '#94A3B8' },
-  sideLabelActive: { color: P.white },
-  navBadge: { backgroundColor: '#334155', minWidth: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
-  navBadgeText: { color: P.white, fontSize: 11, fontWeight: '800' },
-  sideAiBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: 'rgba(79,70,229,0.22)', borderWidth: 1, borderColor: 'rgba(165,180,252,0.35)', borderRadius: 10, paddingVertical: 10 },
-  sideAiText: { color: '#E0E7FF', fontSize: 12, fontWeight: '800' },
-  content: { padding: 16 },
-  inner: { width: '100%', maxWidth: 1080, alignSelf: 'center', gap: 14 },
-  pageHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  pageTitle: { fontSize: 20, fontWeight: '900', color: P.navy },
-  refreshBtn: { width: 36, height: 36, borderRadius: 10, backgroundColor: P.white, borderWidth: 1, borderColor: P.border, alignItems: 'center', justifyContent: 'center' },
-  heroCard: { backgroundColor: P.white, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: P.border, gap: 14 },
-  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' },
-  avatarImg: { width: 52, height: 52, borderRadius: 14, borderWidth: 1, borderColor: P.border },
-  avatarBox: { width: 52, height: 52, borderRadius: 14, backgroundColor: P.navy, alignItems: 'center', justifyContent: 'center' },
-  avatarLetter: { color: P.white, fontSize: 20, fontWeight: '900' },
-  heroName: { fontSize: 17, fontWeight: '900', color: P.navy },
-  heroSub: { fontSize: 12, color: P.textMuted, marginTop: 2 },
-  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
-  statusPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
-  statusPillText: { fontSize: 11, fontWeight: '800' },
-  availBox: { alignItems: 'flex-end', gap: 2 },
-  availLabel: { fontSize: 11, fontWeight: '700', color: P.textMuted },
-  progressWrap: { backgroundColor: P.bg, borderRadius: 12, padding: 12, gap: 6, borderWidth: 1, borderColor: P.border },
-  progressHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  progressLabel: { fontSize: 12, fontWeight: '700', color: P.navy },
-  progressPct: { fontSize: 12, fontWeight: '900', color: P.indigo },
-  progressTrack: { height: 7, borderRadius: 999, backgroundColor: P.border, overflow: 'hidden' },
-  progressFill: { height: 7, borderRadius: 999, backgroundColor: P.indigo },
-  completeLink: { fontSize: 12, fontWeight: '700', color: P.indigo },
-  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  kpiCard: { flex: 1, minWidth: 140, backgroundColor: P.white, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: P.border, gap: 4 },
-  kpiVal: { fontSize: 20, fontWeight: '900', color: P.navy, marginTop: 2 },
-  kpiLabel: { fontSize: 12, fontWeight: '600', color: P.textMuted },
-  card: { backgroundColor: P.white, borderRadius: 14, padding: 16, borderWidth: 1, borderColor: P.border, gap: 10 },
-  cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cardTitle: { fontSize: 15, fontWeight: '800', color: P.navy },
-  linkText: { fontSize: 12, fontWeight: '800', color: P.indigo },
-  rowItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: 11, borderRadius: 10, backgroundColor: P.bg, borderWidth: 1, borderColor: P.border },
-  rowTitle: { fontSize: 13, fontWeight: '800', color: P.navy },
-  rowSub: { fontSize: 12, color: P.textMuted, marginTop: 1 },
-  emptyInner: { paddingVertical: 18, alignItems: 'center', gap: 8 },
-  emptySub: { fontSize: 12, color: P.textMuted },
-  primaryBtn: { backgroundColor: P.indigo, paddingHorizontal: 16, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  primaryBtnText: { color: P.white, fontSize: 12, fontWeight: '800' },
-  loadingBox: { paddingVertical: 20, alignItems: 'center' },
-  errBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: P.dangerBg, borderWidth: 1, borderColor: '#FCA5A5', borderRadius: 12, padding: 12 },
-  errText: { flex: 1, fontSize: 12, color: P.danger, fontWeight: '700' },
-  retryText: { fontSize: 12, color: P.danger, fontWeight: '900' },
-  bottomNav: {
-    flexDirection: 'row',
-    backgroundColor: P.white,
-    borderTopWidth: 1,
-    borderTopColor: P.border,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
-  },
-  bottomItem: { flex: 1, alignItems: 'center', gap: 2 },
-  bottomIconWrap: { position: 'relative' },
-  bottomBadge: { position: 'absolute', top: -4, right: -9, backgroundColor: P.indigo, minWidth: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
-  bottomBadgeText: { color: P.white, fontSize: 10, fontWeight: '900' },
-  bottomLabel: { fontSize: 11, fontWeight: '600', color: P.textMuted },
-  bottomLabelActive: { color: P.indigo, fontWeight: '800' },
-});
+function makeStyles(P: AssessorPalette) {
+  return StyleSheet.create({
+    shell: { flex: 1, backgroundColor: P.bg },
+    shellDesktop: { flexDirection: 'row' },
+    sidebar: {
+      width: 228,
+      backgroundColor: '#0F172A',
+      padding: 16,
+      gap: 20,
+      borderRightWidth: 1,
+      borderRightColor: '#1E293B',
+    },
+    brandBox: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
+    brandMark: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#4F46E5', alignItems: 'center', justifyContent: 'center' },
+    brandTitle: { fontSize: 16, fontWeight: '900', color: '#FFFFFF', letterSpacing: 0.4 },
+    brandSub: { fontSize: 11, fontWeight: '600', color: '#94A3B8' },
+    sideItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, paddingHorizontal: 12, borderRadius: 10 },
+    sideItemActive: { backgroundColor: '#1E293B' },
+    sideLabel: { flex: 1, fontSize: 13, fontWeight: '700', color: '#94A3B8' },
+    sideLabelActive: { color: '#FFFFFF' },
+    navBadge: { backgroundColor: '#334155', minWidth: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
+    navBadgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
+    sideAiBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: 'rgba(79,70,229,0.22)', borderWidth: 1, borderColor: 'rgba(165,180,252,0.35)', borderRadius: 10, paddingVertical: 10 },
+    sideAiText: { color: '#E0E7FF', fontSize: 12, fontWeight: '800' },
+    content: { padding: 14 },
+    inner: { width: '100%', maxWidth: 1080, alignSelf: 'center', gap: 12 },
+    pageHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    pageTitle: { fontSize: 19, fontWeight: '900', color: P.navy },
+    syncText: { fontSize: 11, fontWeight: '700', color: P.textMuted },
+    heroCard: { backgroundColor: P.white, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: P.border, gap: 12 },
+    heroTop: { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' },
+    avatarImg: { width: 48, height: 48, borderRadius: 12, borderWidth: 1, borderColor: P.border },
+    avatarBox: { width: 48, height: 48, borderRadius: 12, backgroundColor: P.isDark ? '#334155' : '#0F172A', alignItems: 'center', justifyContent: 'center' },
+    avatarLetter: { color: '#FFFFFF', fontSize: 18, fontWeight: '900' },
+    heroName: { fontSize: 16, fontWeight: '900', color: P.navy },
+    heroSub: { fontSize: 12, color: P.textMuted, marginTop: 2 },
+    badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 5 },
+    statusPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
+    statusPillText: { fontSize: 11, fontWeight: '800' },
+    availBox: { alignItems: 'flex-end', gap: 2 },
+    availLabel: { fontSize: 11, fontWeight: '700', color: P.textMuted },
+    progressWrap: { backgroundColor: P.bg, borderRadius: 12, padding: 10, gap: 5, borderWidth: 1, borderColor: P.border },
+    progressHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    progressLabel: { fontSize: 12, fontWeight: '700', color: P.navy },
+    progressPct: { fontSize: 12, fontWeight: '900', color: P.indigo },
+    progressTrack: { height: 6, borderRadius: 999, backgroundColor: P.border, overflow: 'hidden' },
+    progressFill: { height: 6, borderRadius: 999, backgroundColor: P.indigo },
+    completeLink: { fontSize: 12, fontWeight: '700', color: P.indigo },
+    kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    kpiCard: { flex: 1, minWidth: 110, backgroundColor: P.white, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: P.border, gap: 3 },
+    kpiVal: { fontSize: 18, fontWeight: '900', color: P.navy, marginTop: 2 },
+    kpiLabel: { fontSize: 11, fontWeight: '600', color: P.textMuted },
+    card: { backgroundColor: P.white, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: P.border, gap: 8 },
+    cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    cardTitle: { fontSize: 14, fontWeight: '800', color: P.navy },
+    linkText: { fontSize: 12, fontWeight: '800', color: P.indigo },
+    rowItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: 10, borderRadius: 10, backgroundColor: P.bg, borderWidth: 1, borderColor: P.border },
+    notifRow: { flexDirection: 'row', alignItems: 'center', gap: 9, padding: 9, borderRadius: 10, backgroundColor: P.bg, borderWidth: 1, borderColor: P.border },
+    rowTitle: { fontSize: 13, fontWeight: '800', color: P.navy },
+    rowSub: { fontSize: 12, color: P.textMuted, marginTop: 1 },
+    emptyInner: { paddingVertical: 14, alignItems: 'center', gap: 6 },
+    emptySub: { fontSize: 12, color: P.textMuted },
+    loadingBox: { paddingVertical: 20, alignItems: 'center' },
+    errBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: P.dangerBg, borderWidth: 1, borderColor: P.danger, borderRadius: 12, padding: 11 },
+    errText: { flex: 1, fontSize: 12, color: P.danger, fontWeight: '700' },
+    retryText: { fontSize: 12, color: P.danger, fontWeight: '900' },
+    warnBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: P.warningBg, borderWidth: 1, borderColor: P.warning, borderRadius: 12, padding: 11 },
+    warnText: { flex: 1, fontSize: 12, color: P.warning, fontWeight: '700' },
+    bottomNav: {
+      flexDirection: 'row',
+      backgroundColor: P.white,
+      borderTopWidth: 1,
+      borderTopColor: P.border,
+      paddingVertical: 8,
+      paddingHorizontal: 4,
+    },
+    bottomItem: { flex: 1, alignItems: 'center', gap: 2 },
+    bottomIconWrap: { position: 'relative' },
+    bottomBadge: { position: 'absolute', top: -4, right: -9, backgroundColor: '#4F46E5', minWidth: 15, height: 15, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
+    bottomBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '900' },
+    bottomLabel: { fontSize: 10, fontWeight: '600', color: P.textMuted },
+    bottomLabelActive: { color: P.indigo, fontWeight: '800' },
+  });
+}

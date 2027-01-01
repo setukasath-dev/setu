@@ -124,6 +124,13 @@ const ContractorSchema = new mongoose.Schema({
     },
   ],
   workModes: [{ type: String }],
+  savedJobIds: [{ type: String }],
+  aadhaarConsent: {
+    accepted: { type: Boolean, default: false },
+    altIdType: { type: String, default: '' },
+    acceptedAt: { type: String, default: '' },
+    version: { type: String, default: 'v1' },
+  },
   quickServiceEnabled: { type: Boolean, default: false },
   partnerTier: { type: String, enum: ['SKILLED_WORKER', 'TURNKEY_CONTRACTOR'], default: 'SKILLED_WORKER' },
   includesMaterialSupply: { type: Boolean, default: false },

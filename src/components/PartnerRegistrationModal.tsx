@@ -133,7 +133,7 @@ interface PartnerRegDraft {
   panDocFileName?: string;
   degreeMarksheetUrl?: string;
   degreeDocFileName?: string;
-  preferredWorkScope?: 'CITY' | 'STATE' | 'INDIA';
+  preferredWorkScope?: 'CITY' | 'STATE' | 'INDIA' | 'REMOTE';
   stateName?: string;
 }
 
@@ -347,10 +347,11 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
   const [panDocFileName, setPanDocFileName] = useState(initialMatchedDraft?.panDocFileName || '');
   const [degreeMarksheetUrl, setDegreeMarksheetUrl] = useState(initialMatchedDraft?.degreeMarksheetUrl || '');
   const [degreeDocFileName, setDegreeDocFileName] = useState(initialMatchedDraft?.degreeDocFileName || '');
-  const [preferredWorkScope, setPreferredWorkScope] = useState<'CITY' | 'STATE' | 'INDIA'>(
+  const [preferredWorkScope, setPreferredWorkScope] = useState<'CITY' | 'STATE' | 'INDIA' | 'REMOTE'>(
     initialMatchedDraft?.preferredWorkScope || 'CITY'
   );
   const [stateName, setStateName] = useState(initialMatchedDraft?.stateName || '');
+  const [aiFilledNeedsConfirm, setAiFilledNeedsConfirm] = useState(false);
   const [uploadingSlot, setUploadingSlot] = useState<string>('');
   const isUploading = Boolean(uploadingSlot);
 
@@ -717,10 +718,11 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
     stateName,
   ]);
 
-  const handleManualClose = useCallback(() => {
-    clearPartnerDraft();
+  const resetAndClose = useCallback((clearDraft: boolean) => {
+    if (clearDraft) clearPartnerDraft();
     setSubmittedSuccessInfo(null);
     setFieldErrors({});
+    setAiFilledNeedsConfirm(false);
     setCurrentStep(1);
     setShowExtraServices(false);
     setShowOptionalBackup(false);
@@ -729,6 +731,57 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
     setShowBankForm(false);
     onClose();
   }, [onClose]);
+
+  const handleManualClose = useCallback(() => {
+    const hasEdits =
+      !submittedSuccessInfo &&
+      Boolean(
+        fullName.trim() ||
+          phone.trim() ||
+          city.trim() ||
+          locality.trim() ||
+          qualification.trim() ||
+          projects.trim() ||
+          aadhaarNumber.trim() ||
+          panNumber.trim() ||
+          resumeUrl ||
+          panDocUrl ||
+          degreeMarksheetUrl
+      );
+    if (hasEdits) {
+      showAppAlert(
+        pickLang(language, 'ड्राफ्ट सुरक्षित रखें?', 'Unsaved changes', 'Draft save karein?'),
+        pickLang(
+          language,
+          'आपका फॉर्म अधूरा है। क्या आप इसे ड्राफ्ट में सेव करके बंद करना चाहते हैं?',
+          'Your registration progress is incomplete. Save your draft to resume later?',
+          'Aapka form adhura hai. Draft save karke band karein?'
+        ),
+        [
+          { text: pickLang(language, 'जारी रखें', 'Keep Editing', 'Keep Editing'), style: 'cancel' },
+          { text: pickLang(language, 'ड्राफ्ट हटाएँ', 'Discard', 'Discard'), style: 'destructive', onPress: () => resetAndClose(true) },
+          { text: pickLang(language, 'सेव व बंद करें', 'Save Draft & Close', 'Save & Close'), onPress: () => resetAndClose(false) },
+        ]
+      );
+      return;
+    }
+    resetAndClose(true);
+  }, [
+    submittedSuccessInfo,
+    fullName,
+    phone,
+    city,
+    locality,
+    qualification,
+    projects,
+    aadhaarNumber,
+    panNumber,
+    resumeUrl,
+    panDocUrl,
+    degreeMarksheetUrl,
+    language,
+    resetAndClose,
+  ]);
 
   const handleManualCloseRef = useRef(handleManualClose);
   useEffect(() => {
@@ -857,12 +910,20 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
     if (res.ok) {
       if (res.city) setCity(res.city);
       if (res.area) setLocality(res.area);
+      if (res.state) setStateName(res.state);
+      if (res.pincode) setPinCode(String(res.pincode).replace(/\D/g, '').slice(0, 6));
+      const accTxt = res.accuracyMeters ? ` (±${res.accuracyMeters}m)` : '';
       showAppAlert(
-        '📍 लाइव लोकेशन सेट हुई',
-        `आपका वर्तमान पता पहचाना गया: ${res.formattedLocation}`
+        pickLang(language, '📍 लाइव लोकेशन सेट हुई', 'GPS Location Detected', 'GPS Location Set Hui'),
+        pickLang(
+          language,
+          `${res.formattedLocation}${accTxt}\n\nयदि आवश्यक हो तो शहर या इलाका हाथ से सुधार सकते हैं।`,
+          `${res.formattedLocation}${accTxt}\n\nPlease verify and adjust manually if needed.`,
+          `${res.formattedLocation}${accTxt}\n\nZarurat ho to manually edit kar sakte hain.`
+        )
       );
     } else {
-      showAppAlert('GPS लोकेशन', res.error || 'GPS लोकेशन नहीं मिल सकी। कृपया शहर व इलाका हाथ से भरें।');
+      showAppAlert('GPS Location', res.error || 'GPS location unavailable. Please enter city and locality manually.');
     }
   };
 
@@ -878,6 +939,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
 
   const handleApplyVoiceFields = (f: ParsedAiFormFields) => {
     setFieldErrors({});
+    setAiFilledNeedsConfirm(true);
     const effectiveTier =
       f.partnerTier === 'TURNKEY_CONTRACTOR' || f.partnerTier === 'SKILLED_WORKER' || f.partnerTier === 'SUPPLIER'
         ? (f.partnerTier as PartnerTierType)
@@ -1207,6 +1269,14 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
         }
       }
 
+      if (aiFilledNeedsConfirm) {
+        errs.aiConfirm = pickLang(
+          language,
+          'कृपया AI द्वारा भरी गई जानकारी जांचकर पुष्टि करें।',
+          'Please review and confirm the AI-filled details before submitting.',
+          'AI se bhari details check karke confirm karein.'
+        );
+      }
       if (!acceptedPartnerTerms) {
         errs.acceptedPartnerTerms = pickLang(
           language,
@@ -2292,7 +2362,8 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                         {([
                           { id: 'CITY' as const, label: pickLang(language, 'मेरा शहर', 'My City', 'Mera Shehar') },
                           { id: 'STATE' as const, label: pickLang(language, 'मेरा राज्य', 'My State', 'Mera State') },
-                          { id: 'INDIA' as const, label: pickLang(language, 'कहीं भी (भारत)', 'Anywhere', 'Kahin Bhi') },
+                          { id: 'INDIA' as const, label: pickLang(language, 'कहीं भी', 'PAN India', 'PAN India') },
+                          { id: 'REMOTE' as const, label: pickLang(language, 'रिमोट', 'Remote', 'Remote') },
                         ]).map((opt) => {
                           const active = preferredWorkScope === opt.id;
                           return (
@@ -2318,7 +2389,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                           );
                         })}
                       </View>
-                      {preferredWorkScope !== 'INDIA' && (
+                      {preferredWorkScope !== 'INDIA' && preferredWorkScope !== 'REMOTE' && (
                         <TextInput
                           style={[styles.input, { backgroundColor: themeColors.inputBg, borderColor: themeColors.inputBorder, color: themeColors.text, marginTop: 8 }]}
                           placeholder={pickLang(language, 'राज्य (जैसे: मध्य प्रदेश)', 'State (e.g. Madhya Pradesh)', 'State (e.g. MP)')}
@@ -3513,6 +3584,30 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                     )}
                   </View>
 
+                  {aiFilledNeedsConfirm && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        setAiFilledNeedsConfirm(false);
+                        setFieldErrors((p) => ({ ...p, aiConfirm: '' }));
+                      }}
+                      style={[
+                        styles.declarationBox,
+                        { backgroundColor: '#FEF3C7', borderColor: '#F59E0B', marginBottom: 6 },
+                      ]}
+                    >
+                      <Ionicons name="checkmark-circle-outline" size={20} color="#B45309" />
+                      <Text style={[styles.declarationText, { color: '#78350F', fontWeight: '800' }]}>
+                        {pickLang(
+                          language,
+                          'AI ने कुछ जानकारी भरी है — कृपया जांचकर पुष्टि के लिए यहाँ टैप करें।',
+                          'AI auto-filled some fields. Tap here after reviewing to confirm accuracy.',
+                          'AI ne kuch fields bhare hain — check karke confirm karne ke liye tap karein.'
+                        )}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  {fieldErrors.aiConfirm ? <Text style={styles.inlineErrorText}>{fieldErrors.aiConfirm}</Text> : null}
+
                   {/* Unified Truthfulness + SLA Declaration Switch */}
                   <View style={[styles.declarationBox, { backgroundColor: themeColors.surfaceAlt, borderColor: themeColors.cardBorder, marginTop: 2 }, Boolean(fieldErrors.acceptedPartnerTerms) && { borderColor: '#DC2626', backgroundColor: '#FEF2F2' }]}>
                     <Switch
@@ -3529,9 +3624,9 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                     <Text style={[styles.declarationText, { color: themeColors.text }]}>
                       {pickLang(
                         language,
-                        'मैं सत्यता व स्वच्छ आचरण की पुष्टि करता हूँ और SETU पार्टनर नियम (प्रथम 30 दिन ₹0 शुल्क, बाद में फ्लैट ₹35 / 1% (अधिकतम ₹35) प्लेटफ़ॉर्म फीस व एंटी-फ्रॉड) से सहमत हूँ।',
-                        'I confirm honest conduct / genuine details and agree to SETU Partner SLA, Fee Policy (₹0 first 30 days, 1% capped at ₹35 after), and Anti-Fraud Terms.',
-                        'Main apni sahi jankari ki pushti karta hoon aur SETU Partner SLA, Fee Policy (30 din ₹0) aur Anti-Fraud niyamo se sahmat hoon.'
+                        'मैं सत्यता व स्वच्छ आचरण की पुष्टि करता हूँ और SETU पार्टनर नियम (प्रथम 30 दिन ₹0 शुल्क, बाद में प्रस्तावित 1% / अधिकतम ₹35 प्लेटफ़ॉर्म फीस — अंतिम गणना दायरा पुष्टि लंबित) से सहमत हूँ।',
+                        'I confirm genuine details and agree to SETU Partner SLA, Anti-Fraud Terms, and Fee Policy (₹0 first 30 days, then proposed 1% capped at ₹35 — scope pending confirmation).',
+                        'Main sahi jankari ki pushti karta hoon aur SETU Partner SLA, Anti-Fraud aur Fee Policy (30 din ₹0, baad mein proposed 1% max ₹35 — scope pending) se sahmat hoon.'
                       )}
                       <Text style={styles.reqStar}> *</Text>
                     </Text>

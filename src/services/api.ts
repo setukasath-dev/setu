@@ -2294,6 +2294,41 @@ export const ApiService = {
     }, 15000);
   },
 
+  replaceAssessorDocument: async (docId: string, payload: { fileRef: string; fileName?: string; expiryDate?: string }) => {
+    return ApiService.requestJson(`/assessor/profile/documents/${encodeURIComponent(docId)}`, {
+      method: 'PUT',
+      headers: ApiService.getHeaders(),
+      body: JSON.stringify(payload),
+    }, 15000);
+  },
+
+  getAssessorDocPreviewUrl: async (docId: string) => {
+    const res = await ApiService.requestJson(`/assessor/profile/documents/${encodeURIComponent(docId)}/preview`, {
+      headers: ApiService.getHeaders(),
+    }, 15000);
+    if (res?.success && res.previewUrl && String(res.previewUrl).startsWith('/api/')) {
+      const origin = API_BASE_URL.replace(/\/api$/, '');
+      return { ...res, fullPreviewUrl: `${origin}${res.previewUrl}` };
+    }
+    return res;
+  },
+
+  toggleAssessorSavedJob: async (jobId: string) => {
+    return ApiService.requestJson('/assessor/saved-jobs/toggle', {
+      method: 'POST',
+      headers: ApiService.getHeaders(),
+      body: JSON.stringify({ jobId }),
+    }, 15000);
+  },
+
+  raiseAssessorDispute: async (assignmentId: string, reason: string) => {
+    return ApiService.requestJson(`/assessor/assignments/${encodeURIComponent(assignmentId)}/dispute`, {
+      method: 'POST',
+      headers: ApiService.getHeaders(),
+      body: JSON.stringify({ reason }),
+    }, 15000);
+  },
+
   getAssessorAssignments: async (status?: string) => {
     const q = status ? `?status=${encodeURIComponent(status)}` : '';
     return ApiService.requestJson(`/assessor/assignments${q}`, { headers: ApiService.getHeaders() });

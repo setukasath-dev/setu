@@ -7,6 +7,8 @@ import {
   ArrowRight,
   Award,
   Bell,
+  Bookmark,
+  BookmarkCheck,
   Briefcase,
   Building2,
   Calendar,
@@ -78,6 +80,8 @@ export type SetuIconName =
   | 'arrow-right'
   | 'award'
   | 'bell'
+  | 'bookmark'
+  | 'bookmark-check'
   | 'briefcase'
   | 'building'
   | 'calendar'
@@ -148,6 +152,8 @@ const WEB_ICONS: Record<SetuIconName, React.ComponentType<any>> = {
   'arrow-right': ArrowRight,
   award: Award,
   bell: Bell,
+  bookmark: Bookmark,
+  'bookmark-check': BookmarkCheck,
   briefcase: Briefcase,
   building: Building2,
   calendar: Calendar,
@@ -219,6 +225,8 @@ const NATIVE_FEATHER_FALLBACK: Record<SetuIconName, string> = {
   'arrow-right': 'arrow-right',
   award: 'award',
   bell: 'bell',
+  bookmark: 'bookmark',
+  'bookmark-check': 'bookmark',
   briefcase: 'briefcase',
   building: 'layers',
   calendar: 'calendar',

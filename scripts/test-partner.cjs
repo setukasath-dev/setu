@@ -845,6 +845,109 @@ test('7. Public /api/health hides DB hostname and REQUIRE_OTP_FOR_PARTNER_REGIST
       headers: { Authorization: `Bearer ${assessorTok}` },
     });
     assert.equal(delBlockedRes.status, 400, 'VERIFIED document must not be deletable by owner');
+
+    // === ENTERPRISE SECURITY, SIGNED PREVIEW, CROSS-ACCOUNT, SAVED JOBS, DISPUTE & PAYOUT IDEMPOTENCY ===
+    // 10. Malicious PDF active-script upload MUST be rejected with 400
+    const badPdfB64 = Buffer.from('%PDF-1.4\n1 0 obj << /OpenAction << /JS (alert(1)) >> >>\n%%EOF').toString('base64');
+    const badPdfRes = await fetch(`${base}/api/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({ imageBase64: `data:application/pdf;base64,${badPdfB64}`, filename: 'evil.pdf', type: 'kyc', isPrivate: true }),
+    });
+    assert.equal(badPdfRes.status, 400, 'PDF with /OpenAction /JS must be rejected');
+
+    // 11. Safe PDF private upload -> save with past expiry (auto-EXPIRED + warning!) -> signed preview -> cross-account 403 -> replace
+    const goodPdfB64 = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF').toString('base64');
+    const goodPdfUp = await (await fetch(`${base}/api/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({ imageBase64: `data:application/pdf;base64,${goodPdfB64}`, filename: 'cert_old.pdf', type: 'kyc', isPrivate: true }),
+    })).json();
+    assert.equal(goodPdfUp.success, true);
+
+    const expDocRes = await (await fetch(`${base}/api/assessor/profile`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({
+        aadhaarConsent: { accepted: true, altIdType: 'PAN' },
+        newDocument: { docType: 'CERTIFICATION', title: 'Expired Cert', fileRef: goodPdfUp.privateRef, fileName: 'cert_old.pdf', expiryDate: '2020-01-01' },
+      }),
+    })).json();
+    assert.equal(expDocRes.success, true);
+    assert.equal(expDocRes.profile.aadhaarConsent.accepted, true);
+    assert.equal(expDocRes.profile.aadhaarConsent.altIdType, 'PAN');
+    const expDoc = expDocRes.profile.assessorDocuments.find((d) => d.title === 'Expired Cert');
+    assert.equal(expDoc.status, 'EXPIRED', 'past expiryDate must auto-report EXPIRED');
+    assert.ok(expDocRes.warnings.length > 0, 'past expiryDate must produce actionable warning');
+
+    // Cross-account preview & fileRef hijack MUST return 403!
+    const otherTok = okPwJson.token;
+    const crossAttach = await fetch(`${base}/api/assessor/profile`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${otherTok}` },
+      body: JSON.stringify({
+        newDocument: { docType: 'PAN', fileRef: goodPdfUp.privateRef, fileName: 'steal.pdf' },
+      }),
+    });
+    assert.ok([403, 404].includes(crossAttach.status), `cross-account attach must be blocked, got ${crossAttach.status}`);
+
+    const crossFile = await fetch(`${base}/api/files/private/${encodeURIComponent(goodPdfUp.privateRef)}`, {
+      headers: { Authorization: `Bearer ${otherTok}` },
+    });
+    assert.equal(crossFile.status, 403, 'cross-account direct private file read must return 403');
+
+    // Owner temporary signed preview URL works WITHOUT Authorization header!
+    const prevMeta = await (await fetch(`${base}/api/assessor/profile/documents/${expDoc.id}/preview`, {
+      headers: { Authorization: `Bearer ${assessorTok}` },
+    })).json();
+    assert.equal(prevMeta.success, true);
+    assert.ok(prevMeta.previewUrl.includes('sig=') && prevMeta.previewUrl.includes('exp='));
+    const signedGet = await fetch(`${base}${prevMeta.previewUrl}`);
+    assert.equal(signedGet.status, 200, 'signed 5-min preview URL must serve owner document');
+    assert.equal(signedGet.headers.get('x-content-type-options'), 'nosniff');
+
+    // Replace/Resubmit expired doc -> status resets to PENDING
+    const repRes = await (await fetch(`${base}/api/assessor/profile/documents/${expDoc.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({ fileRef: goodPdfUp.privateRef, fileName: 'cert_renewed.pdf', expiryDate: '2029-12-31' }),
+    })).json();
+    assert.equal(repRes.success, true);
+    assert.equal(repRes.profile.assessorDocuments.find((d) => d.id === expDoc.id).status, 'PENDING');
+
+    // 12. Saved jobs toggle persistence
+    const save1 = await (await fetch(`${base}/api/assessor/saved-jobs/toggle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({ jobId: job1.id }),
+    })).json();
+    assert.equal(save1.saved, true);
+    assert.ok(save1.savedJobIds.includes(job1.id));
+
+    // 13. Raise dispute + duplicate payout guard + feePolicy exposure
+    const dispRes = await (await fetch(`${base}/api/assessor/assignments/${asgId}/dispute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${assessorTok}` },
+      body: JSON.stringify({ reason: 'Approved TA/DA amount mismatch with uploaded receipt.' }),
+    })).json();
+    assert.equal(dispRes.success, true);
+    assert.equal(dispRes.assignment.dispute.status, 'OPEN');
+
+    const dupPay = await fetch(`${base}/api/assessor/assignments/${asgId}/payment-verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTok}` },
+      body: JSON.stringify({ paymentStatus: 'VERIFIED_DISBURSED', paymentVerificationRef: 'UTR999DIFFERENT' }),
+    });
+    assert.equal(dupPay.status, 409, 'conflicting UTR on already disbursed assignment must return 409 DUPLICATE_PAYOUT');
+
+    const ledgerWithPolicy = await (await fetch(`${base}/api/assessor/payments`, {
+      headers: { Authorization: `Bearer ${assessorTok}` },
+    })).json();
+    assert.equal(ledgerWithPolicy.feePolicy?.introFreeDays, 30);
+    assert.equal(ledgerWithPolicy.feePolicy?.proposedPostTrialPercent, 1);
+    assert.equal(ledgerWithPolicy.feePolicy?.proposedPostTrialCapInr, 35);
+    assert.equal(ledgerWithPolicy.feePolicy?.policyConfirmed, false);
+    assert.equal(ledgerWithPolicy.feePolicy?.chargedDuringPreview, 0);
   } finally {
     await new Promise((r) => server.close(r));
     fs.rmSync(tmpDir, { recursive: true, force: true });

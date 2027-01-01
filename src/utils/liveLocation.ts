@@ -6,9 +6,11 @@ export interface LiveLocationResult {
   formattedLocation?: string;
   area?: string;
   city?: string;
+  state?: string;
   pincode?: string;
   lat?: number;
   lng?: number;
+  accuracyMeters?: number;
   error?: string;
 }
 
@@ -27,7 +29,8 @@ export async function detectLiveGpsLocation(): Promise<LiveLocationResult> {
   return new Promise((resolve) => {
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const { latitude, longitude } = pos.coords;
+        const { latitude, longitude, accuracy } = pos.coords;
+        const accuracyMeters = Number.isFinite(accuracy) ? Math.round(accuracy) : undefined;
         try {
           const proxyRes = await ApiService.reverseGeocode(latitude, longitude);
           if (proxyRes && proxyRes.success && proxyRes.formattedLocation) {
@@ -36,9 +39,11 @@ export async function detectLiveGpsLocation(): Promise<LiveLocationResult> {
               formattedLocation: proxyRes.formattedLocation,
               area: proxyRes.area,
               city: proxyRes.city,
+              state: proxyRes.state || '',
               pincode: proxyRes.pincode,
               lat: latitude,
               lng: longitude,
+              accuracyMeters,
             });
             return;
           }
@@ -60,6 +65,7 @@ export async function detectLiveGpsLocation(): Promise<LiveLocationResult> {
               addr.village ||
               '';
             const city = addr.city || addr.town || addr.state_district || addr.state || '';
+            const state = addr.state || '';
             const pincode = addr.postcode || '';
             const parts = [area, city].filter(Boolean).join(', ');
             const formatted = parts
@@ -70,9 +76,11 @@ export async function detectLiveGpsLocation(): Promise<LiveLocationResult> {
               formattedLocation: formatted,
               area,
               city,
+              state,
               pincode,
               lat: latitude,
               lng: longitude,
+              accuracyMeters,
             });
             return;
           }
@@ -87,6 +95,7 @@ export async function detectLiveGpsLocation(): Promise<LiveLocationResult> {
           area: '',
           lat: latitude,
           lng: longitude,
+          accuracyMeters,
         });
       },
       (err) => {

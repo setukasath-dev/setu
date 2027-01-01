@@ -103,6 +103,57 @@ function maskPanDisplay(raw = '') {
   return s.length >= 4 ? `XXXXXX${s.slice(-4)}` : 'XXXX';
 }
 
+function maskBankAccount(raw = '') {
+  const d = String(raw || '').replace(/\s+/g, '');
+  if (!d) return '';
+  return d.length >= 4 ? `XXXX${d.slice(-4)}` : 'XXXX';
+}
+
+function maskUpi(raw = '') {
+  const s = String(raw || '').trim();
+  if (!s || !s.includes('@')) return '';
+  const [name, handle] = s.split('@');
+  if (!name) return `@${handle}`;
+  return `${name.slice(0, 2)}***@${handle}`;
+}
+
+function todayIsoDate() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function resolveEffectiveDocStatus(d) {
+  const raw = String(d?.status || 'UPLOADED').toUpperCase();
+  if (raw !== 'REJECTED' && isValidIsoDate(d?.expiryDate) && d.expiryDate.trim() < todayIsoDate()) {
+    return 'EXPIRED';
+  }
+  return raw;
+}
+
+function detectDocWarnings(docType, fileName, expiryDate) {
+  const warnings = [];
+  const fn = String(fileName || '').toLowerCase();
+  if (isValidIsoDate(expiryDate) && expiryDate.trim() < todayIsoDate()) {
+    warnings.push('This document expiry date is in the past. Please upload a valid renewed document.');
+  }
+  if (docType === 'RESUME' && /\.(png|jpe?g|webp)$/i.test(fn)) {
+    warnings.push('Resume uploaded as an image. PDF format is preferred for recruiter/agency review.');
+  }
+  if ((docType === 'AADHAAR' || docType === 'PAN') && fn.includes('resume')) {
+    warnings.push('File name looks like a resume. Confirm you uploaded the correct ID document.');
+  }
+  if (docType === 'DEGREE' && (fn.includes('aadhaar') || fn.includes('pan'))) {
+    warnings.push('File name suggests an ID proof instead of a degree/marksheet.');
+  }
+  return warnings;
+}
+
+function isSafePrivateFileRef(ref = '') {
+  const s = String(ref || '').trim();
+  if (!s || s.length > 260) return false;
+  if (s.includes('..') || s.includes('/') || s.includes('\\')) return false;
+  return /^cld_asset:[a-z0-9_-]+$/i.test(s) || /^setu_[a-z0-9_.-]+\.(pdf|jpe?g|png|webp|mp4)$/i.test(s);
+}
+
 function computeNetPayable(a) {
   const fee = Math.max(0, Number(a.assessmentFee) || 0);
   const tada = Math.max(0, Number(a.taDaApproved) || 0);
@@ -160,17 +211,28 @@ function sanitizeAssessorOwnerProfile(c) {
     aadhaarMasked: maskAadhaarDisplay(o.aadhaarNumber),
     hasDob: Boolean(o.dob),
     hasBankOrUpi: Boolean(o.bankAccount || o.upiId),
+    bankMasked: maskBankAccount(o.bankAccount),
+    upiMasked: maskUpi(o.upiId),
+    ifscCode: o.ifscCode ? String(o.ifscCode).toUpperCase() : '',
+    savedJobIds: Array.isArray(o.savedJobIds) ? o.savedJobIds : [],
+    aadhaarConsent: {
+      accepted: Boolean(o.aadhaarConsent?.accepted),
+      altIdType: o.aadhaarConsent?.altIdType || '',
+      acceptedAt: o.aadhaarConsent?.acceptedAt || '',
+      version: o.aadhaarConsent?.version || 'v1',
+    },
     assessorDocuments: Array.isArray(o.assessorDocuments)
       ? o.assessorDocuments.map((d) => ({
           id: d.id,
           docType: d.docType,
           title: d.title,
           fileName: d.fileName || '',
-          status: d.status || 'UPLOADED',
+          status: resolveEffectiveDocStatus(d),
           expiryDate: d.expiryDate || '',
           reviewerNote: d.reviewerNote || '',
           uploadedAt: d.uploadedAt || '',
           hasFile: Boolean(d.fileRef),
+          warnings: detectDocWarnings(d.docType, d.fileName, d.expiryDate),
         }))
       : [],
     // Legacy booleans so UI clearly reflects already-uploaded docs from onboarding
@@ -194,7 +256,46 @@ function registerAssessorRoutes(app, deps) {
     asStr,
     buildIdQuery,
     emitNotification,
+    signPrivateFilePreviewUrl,
+    recordAudit,
+    feePolicy,
   } = deps;
+
+  async function isFileRefOwnedByAnotherUser(fileRef, user, ownContractorId) {
+    if (!fileRef) return false;
+    const uid = String(user?.userId || '');
+    const setuId = String(user?.setuId || '');
+    const localData = readLocalDb();
+    const pf = (localData.privateFiles || []).find((f) => f.privateRef === fileRef || f.filename === fileRef);
+    if (pf && pf.ownerId && pf.ownerId !== 'onboarding' && pf.ownerId !== uid && (!setuId || pf.ownerId !== setuId)) {
+      return true;
+    }
+    if (getDbStatus().isMongoConnected) {
+      const other = await models.Contractor.findOne({
+        customId: { $ne: ownContractorId || '' },
+        $or: [
+          { resumeUrl: fileRef },
+          { panDocUrl: fileRef },
+          { aadhaarDocRef: fileRef },
+          { degreeMarksheetUrl: fileRef },
+          { 'assessorDocuments.fileRef': fileRef },
+        ],
+      }).lean();
+      if (other) return true;
+    } else {
+      const other = (localData.contractors || []).find(
+        (c) =>
+          (c.customId || c.id) !== ownContractorId &&
+          (c.resumeUrl === fileRef ||
+            c.panDocUrl === fileRef ||
+            c.aadhaarDocRef === fileRef ||
+            c.degreeMarksheetUrl === fileRef ||
+            (Array.isArray(c.assessorDocuments) && c.assessorDocuments.some((d) => d.fileRef === fileRef)))
+      );
+      if (other) return true;
+    }
+    return false;
+  }
 
   async function findOwnContractor(user) {
     if (!user) return null;
@@ -354,7 +455,21 @@ function registerAssessorRoutes(app, deps) {
             summary: asStr(w.summary || '', 400).trim(),
           }));
       }
-      // Documents: Assessors can add/replace docs, NEVER self-verify status, and duplicate file+type updates cleanly!
+      // Consent & alternative ID preference (lawful necessity transparency)
+      if (b.aadhaarConsent && typeof b.aadhaarConsent === 'object') {
+        const altAllowed = ['', 'MASKED_AADHAAR', 'PAN', 'PASSPORT', 'DRIVING_LICENCE', 'VOTER_ID'];
+        const altIdType = altAllowed.includes(String(b.aadhaarConsent.altIdType || '').toUpperCase())
+          ? String(b.aadhaarConsent.altIdType || '').toUpperCase()
+          : '';
+        c.aadhaarConsent = {
+          accepted: Boolean(b.aadhaarConsent.accepted),
+          altIdType,
+          acceptedAt: b.aadhaarConsent.accepted ? new Date().toISOString() : '',
+          version: 'v1',
+        };
+      }
+      // Documents: Assessors can add/replace docs, NEVER self-verify status, and cross-account fileRefs are blocked!
+      let uploadWarnings = [];
       if (b.newDocument && typeof b.newDocument === 'object') {
         const nd = b.newDocument;
         const docType = String(nd.docType || 'OTHER').toUpperCase();
@@ -363,7 +478,16 @@ function registerAssessorRoutes(app, deps) {
         if (!ALLOWED_DOC_TYPES.includes(docType) || !fileRef) {
           return res.status(400).json({ error: 'Valid document type and uploaded file reference are required.' });
         }
+        if (!isSafePrivateFileRef(fileRef)) {
+          return res.status(400).json({ error: 'Invalid private document reference.' });
+        }
+        const ownCid = c.customId || c.id || (c._id ? c._id.toString() : '');
+        if (await isFileRefOwnedByAnotherUser(fileRef, req.user, ownCid)) {
+          return res.status(403).json({ error: 'Cross-account document reference rejected.' });
+        }
         const cleanTitle = asStr(nd.title || '', 120).trim() || DOC_TYPE_TITLES[docType] || 'Document';
+        const cleanExp = isValidIsoDate(nd.expiryDate) ? nd.expiryDate.trim() : '';
+        uploadWarnings = detectDocWarnings(docType, fileName, cleanExp);
         if (!Array.isArray(c.assessorDocuments)) c.assessorDocuments = [];
         const dupIdx = fileName
           ? c.assessorDocuments.findIndex(
@@ -380,7 +504,7 @@ function registerAssessorRoutes(app, deps) {
           fileRef,
           fileName,
           status: 'PENDING',
-          expiryDate: isValidIsoDate(nd.expiryDate) ? nd.expiryDate.trim() : '',
+          expiryDate: cleanExp,
           reviewerNote: '',
           uploadedAt: new Date().toISOString(),
         };
@@ -394,6 +518,9 @@ function registerAssessorRoutes(app, deps) {
         if (docType === 'PAN') c.panDocUrl = fileRef;
         if (docType === 'AADHAAR') c.aadhaarDocRef = fileRef;
         if (docType === 'DEGREE' || docType === 'MARKSHEET') c.degreeMarksheetUrl = fileRef;
+        if (typeof recordAudit === 'function') {
+          await recordAudit(req.user, 'ASSESSOR_DOCUMENT_UPLOADED', 'DOCUMENT', entry.id, { docType, status: 'PENDING' }).catch(() => {});
+        }
       }
 
       if (isMongo) {
@@ -402,7 +529,7 @@ function registerAssessorRoutes(app, deps) {
         writeLocalDb(localData);
       }
 
-      return res.json({ success: true, profile: sanitizeAssessorOwnerProfile(c) });
+      return res.json({ success: true, profile: sanitizeAssessorOwnerProfile(c), warnings: uploadWarnings });
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }
@@ -436,7 +563,111 @@ function registerAssessorRoutes(app, deps) {
       }
       if (isMongo) await c.save();
       else writeLocalDb(localData);
+      if (typeof recordAudit === 'function') {
+        await recordAudit(req.user, 'ASSESSOR_DOCUMENT_DELETED', 'DOCUMENT', req.params.docId, { docType: removed?.docType }).catch(() => {});
+      }
       return res.json({ success: true, profile: sanitizeAssessorOwnerProfile(c) });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  // 1c. Replace / Resubmit unverified, rejected, or expired document
+  app.put('/api/assessor/profile/documents/:docId', requireAuth, async (req, res) => {
+    try {
+      const b = req.body || {};
+      const fileRef = asStr(b.fileRef || '', 260).trim();
+      const fileName = asStr(b.fileName || '', 140).trim();
+      if (!isSafePrivateFileRef(fileRef)) {
+        return res.status(400).json({ error: 'Valid uploaded file reference is required.' });
+      }
+      const isMongo = getDbStatus().isMongoConnected;
+      const localData = isMongo ? null : readLocalDb();
+      const c = isMongo
+        ? await findOwnContractor(req.user)
+        : (localData.contractors || []).find(
+            (item) =>
+              (req.user.contractorId && (item.customId === req.user.contractorId || item.id === req.user.contractorId)) ||
+              (req.user.userId && String(item.userId || '') === String(req.user.userId))
+          );
+      if (!c) return res.status(404).json({ error: 'Assessor profile not found.' });
+      const ownCid = c.customId || c.id || (c._id ? c._id.toString() : '');
+      if (await isFileRefOwnedByAnotherUser(fileRef, req.user, ownCid)) {
+        return res.status(403).json({ error: 'Cross-account document reference rejected.' });
+      }
+      const doc = (c.assessorDocuments || []).find((d) => d.id === req.params.docId);
+      if (!doc) return res.status(404).json({ error: 'Document not found.' });
+      if (doc.status === 'VERIFIED' && resolveEffectiveDocStatus(doc) !== 'EXPIRED') {
+        return res.status(400).json({ error: 'Active verified documents cannot be replaced directly. Upload a new document entry instead.' });
+      }
+      const cleanExp = isValidIsoDate(b.expiryDate) ? b.expiryDate.trim() : doc.expiryDate || '';
+      doc.fileRef = fileRef;
+      doc.fileName = fileName || doc.fileName;
+      doc.expiryDate = cleanExp;
+      doc.status = 'PENDING';
+      doc.reviewerNote = '';
+      doc.uploadedAt = new Date().toISOString();
+      if (doc.docType === 'RESUME') c.resumeUrl = fileRef;
+      if (doc.docType === 'PAN') c.panDocUrl = fileRef;
+      if (doc.docType === 'AADHAAR') c.aadhaarDocRef = fileRef;
+      if (doc.docType === 'DEGREE' || doc.docType === 'MARKSHEET') c.degreeMarksheetUrl = fileRef;
+      if (isMongo) await c.save();
+      else writeLocalDb(localData);
+      if (typeof recordAudit === 'function') {
+        await recordAudit(req.user, 'ASSESSOR_DOCUMENT_REPLACED', 'DOCUMENT', doc.id, { docType: doc.docType }).catch(() => {});
+      }
+      return res.json({
+        success: true,
+        profile: sanitizeAssessorOwnerProfile(c),
+        warnings: detectDocWarnings(doc.docType, doc.fileName, cleanExp),
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  // 1d. Generate short-lived (5 min) HMAC-signed temporary preview URL (never exposes raw JWT or Cloudinary secrets!)
+  app.get('/api/assessor/profile/documents/:docId/preview', requireAuth, async (req, res) => {
+    try {
+      const c = await findOwnContractor(req.user);
+      if (!c) return res.status(404).json({ error: 'Assessor profile not found.' });
+      const doc = (c.assessorDocuments || []).find((d) => d.id === req.params.docId);
+      if (!doc || !doc.fileRef) return res.status(404).json({ error: 'Document not found.' });
+      if (typeof signPrivateFilePreviewUrl !== 'function') {
+        return res.status(503).json({ error: 'Signed preview service unavailable.' });
+      }
+      const signed = signPrivateFilePreviewUrl(doc.fileRef, req.user.userId, 300);
+      if (typeof recordAudit === 'function') {
+        await recordAudit(req.user, 'ASSESSOR_DOCUMENT_PREVIEW_URL', 'DOCUMENT', doc.id, { docType: doc.docType }).catch(() => {});
+      }
+      return res.json({ success: true, previewUrl: signed.url, expiresAt: signed.expiresAt, fileName: doc.fileName || doc.title });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  // 1e. Saved / Bookmarked Jobs Toggle (persisted per Assessor)
+  app.post('/api/assessor/saved-jobs/toggle', requireAuth, async (req, res) => {
+    try {
+      const jobId = asStr(req.body?.jobId || '', 80).trim();
+      if (!jobId) return res.status(400).json({ error: 'Job ID is required.' });
+      const isMongo = getDbStatus().isMongoConnected;
+      const localData = isMongo ? null : readLocalDb();
+      const c = isMongo
+        ? await findOwnContractor(req.user)
+        : (localData.contractors || []).find(
+            (item) =>
+              (req.user.contractorId && (item.customId === req.user.contractorId || item.id === req.user.contractorId)) ||
+              (req.user.userId && String(item.userId || '') === String(req.user.userId))
+          );
+      if (!c) return res.status(404).json({ error: 'Assessor profile not found.' });
+      const list = Array.isArray(c.savedJobIds) ? [...c.savedJobIds] : [];
+      const exists = list.includes(jobId);
+      const next = exists ? list.filter((x) => x !== jobId) : [jobId, ...list].slice(0, 60);
+      c.savedJobIds = next;
+      if (isMongo) await c.save();
+      else writeLocalDb(localData);
+      return res.json({ success: true, saved: !exists, savedJobIds: next });
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }
@@ -661,6 +892,14 @@ function registerAssessorRoutes(app, deps) {
         a.revisionNotes = rn;
       }
 
+      if (nextStatus === 'CANCELLED') {
+        const cancelReason = asStr(b.cancellationReason || b.note || '', 400).trim();
+        if (b.requireReason && cancelReason.length < 5) {
+          return res.status(400).json({ error: 'Cancellation reason (min 5 chars) is required.' });
+        }
+        if (cancelReason) a.cancellationReason = cancelReason;
+      }
+
       if (nextStatus === 'COMPLETED') {
         a.completedAt = nowIso;
         // Move to PENDING_APPROVAL — payment NEVER auto-releases!
@@ -700,7 +939,7 @@ function registerAssessorRoutes(app, deps) {
       const { id } = req.params;
       const b = req.body || {};
       const fileRef = asStr(b.fileRef || '', 260).trim();
-      if (!fileRef) return res.status(400).json({ error: 'Uploaded file reference is required.' });
+      if (!fileRef || !isSafePrivateFileRef(fileRef)) return res.status(400).json({ error: 'Valid uploaded file reference is required.' });
       const found = await findAssignmentById(id);
       if (!found) return res.status(404).json({ error: 'Assignment not found.' });
       const isMongo = getDbStatus().isMongoConnected && Boolean(models.AssessorAssignment);
@@ -708,6 +947,12 @@ function registerAssessorRoutes(app, deps) {
       const isAdmin = String(req.user.role || '').toUpperCase() === 'ADMIN';
       if (!isAdmin && String(a.assessorUserId) !== String(req.user.userId)) {
         return res.status(403).json({ error: 'Not authorized.' });
+      }
+      if (a.status === 'CANCELLED') {
+        return res.status(400).json({ error: 'Cannot upload evidence to a cancelled assignment.' });
+      }
+      if (!isAdmin && (await isFileRefOwnedByAnotherUser(fileRef, req.user, a.assessorId))) {
+        return res.status(403).json({ error: 'Cross-account evidence reference rejected.' });
       }
       const kind = ['PHOTO', 'PDF', 'REPORT', 'RECEIPT', 'OTHER'].includes(String(b.kind || '').toUpperCase())
         ? String(b.kind).toUpperCase()
@@ -770,7 +1015,45 @@ function registerAssessorRoutes(app, deps) {
     }
   });
 
-  // 7. Authorized Admin Payment Verification (STRICTLY rejects OTP-only release!)
+  // 6b. Raise Assignment Dispute (owner-only, non-destructive audit trail)
+  app.post('/api/assessor/assignments/:id/dispute', requireAuth, async (req, res) => {
+    try {
+      const reason = asStr(req.body?.reason || '', 800).trim();
+      if (reason.length < 10) {
+        return res.status(400).json({ error: 'Describe the issue in at least 10 characters.' });
+      }
+      const found = await findAssignmentById(req.params.id);
+      if (!found) return res.status(404).json({ error: 'Assignment not found.' });
+      const isMongo = getDbStatus().isMongoConnected && Boolean(models.AssessorAssignment);
+      const a = isMongo ? found : found.doc;
+      if (String(a.assessorUserId) !== String(req.user.userId)) {
+        return res.status(403).json({ error: 'Not authorized.' });
+      }
+      const nowIso = new Date().toISOString();
+      a.dispute = { status: 'OPEN', reason, raisedAt: nowIso, resolvedAt: '', resolutionNote: '' };
+      a.updatedAt = nowIso;
+      if (!Array.isArray(a.timeline)) a.timeline = [];
+      a.timeline.push({
+        status: a.status,
+        label: 'Dispute Raised',
+        note: reason.slice(0, 240),
+        actorRole: 'ASSESSOR',
+        actorId: String(req.user.userId || ''),
+        timestamp: nowIso,
+      });
+      if (isMongo) await a.save();
+      else writeLocalDb(found.localData);
+      if (typeof recordAudit === 'function') {
+        await recordAudit(req.user, 'ASSESSOR_DISPUTE_RAISED', 'ASSIGNMENT', normalizeId(a).id, { status: a.status }).catch(() => {});
+      }
+      const norm = normalizeId(a);
+      return res.json({ success: true, assignment: { ...norm, netPayable: computeNetPayable(norm) } });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  // 7. Authorized Admin Payment Verification (STRICTLY rejects OTP-only release & prevents duplicate payouts!)
   app.post('/api/assessor/assignments/:id/payment-verify', requireAuth, requireRole('ADMIN'), async (req, res) => {
     try {
       const b = req.body || {};
@@ -790,9 +1073,21 @@ function registerAssessorRoutes(app, deps) {
       if (!found) return res.status(404).json({ error: 'Assignment not found.' });
       const isMongo = getDbStatus().isMongoConnected && Boolean(models.AssessorAssignment);
       const a = isMongo ? found : found.doc;
+      const idemKey = asStr(b.idempotencyKey || req.headers['x-idempotency-key'] || '', 120).trim();
+      if (idemKey && a.paymentIdempotencyKey === idemKey) {
+        const normReplay = normalizeId(a);
+        return res.json({ success: true, idempotentReplay: true, assignment: { ...normReplay, netPayable: computeNetPayable(normReplay) } });
+      }
+      if (a.paymentStatus === 'VERIFIED_DISBURSED' && nextPayStatus === 'VERIFIED_DISBURSED' && a.paymentVerificationRef && ref !== a.paymentVerificationRef) {
+        return res.status(409).json({
+          code: 'DUPLICATE_PAYOUT',
+          error: 'Assignment is already marked VERIFIED_DISBURSED with a different UTR reference.',
+        });
+      }
       if (nextPayStatus === 'VERIFIED_DISBURSED' && a.status !== 'COMPLETED') {
         return res.status(400).json({ error: 'Assignment must be COMPLETED before marking payment disbursed.' });
       }
+      if (idemKey) a.paymentIdempotencyKey = idemKey;
 
       const nowIso = new Date().toISOString();
       if (b.taDaApproved !== undefined) {
@@ -924,6 +1219,7 @@ function registerAssessorRoutes(app, deps) {
         success: true,
         gatewayIntegrated: false,
         gatewayNotice: 'Settlements require authorized Admin approval & bank/UTR verification. Live gateway payout is not yet active.',
+        feePolicy: feePolicy || null,
         summary: {
           totalEarned: Math.round(totalEarned),
           pendingSettlement: Math.round(pendingSettlement),

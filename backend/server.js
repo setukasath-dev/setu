@@ -1144,6 +1144,8 @@ async function upsertAuthenticatedUserAndIssueToken({
   safeAvatar = '',
   safeIdProof = '',
   allowNameOverride = false,
+  verifiedPhone = false,
+  emailVerified = false,
 }) {
   let user = null;
   const dbStatus = getDbStatus();
@@ -1151,8 +1153,8 @@ async function upsertAuthenticatedUserAndIssueToken({
   if (dbStatus.isMongoConnected) {
     if (userId && mongoose.isValidObjectId(userId)) user = await models.User.findById(userId);
     if (!user && firebaseUid) user = await models.User.findOne({ firebaseUid });
-    if (!user && email) user = await models.User.findOne({ email });
-    if (!user && cleanPhone) user = await models.User.findOne({ phone: cleanPhone });
+    if (!user && email && (emailVerified || !firebaseUid)) user = await models.User.findOne({ email });
+    if (!user && cleanPhone && (verifiedPhone || !firebaseUid)) user = await models.User.findOne({ phone: cleanPhone });
 
     if (!user) {
       if (!cleanPhone || cleanPhone.length !== 10) return { needsPhone: true };
@@ -1162,7 +1164,8 @@ async function upsertAuthenticatedUserAndIssueToken({
 
       user = await models.User.create({
         phone: cleanPhone,
-        email: email || '',
+        phoneVerified: Boolean(verifiedPhone),
+        email: emailVerified ? email || '' : (!firebaseUid ? email || '' : ''),
         firebaseUid: firebaseUid || '',
         name: safeName || 'नया उपयोगकर्ता',
         role: normalizedRole,
@@ -1179,9 +1182,29 @@ async function upsertAuthenticatedUserAndIssueToken({
 
       // Do NOT create blank placeholder KYC rows before onboarding submits real details/docs!
     } else {
+      if (firebaseUid && user.firebaseUid && user.firebaseUid !== firebaseUid) {
+        return {
+          needsPhone: false,
+          status: 409,
+          code: 'ACCOUNT_LINK_CONFLICT',
+          error: 'This account is already linked to a different sign-in identity. Please use your original login method.',
+        };
+      }
       let modified = false;
-      if (firebaseUid && !user.firebaseUid) { user.firebaseUid = firebaseUid; modified = true; }
-      if (email && !user.email) { user.email = email; modified = true; }
+      if (firebaseUid && !user.firebaseUid) {
+        if (!emailVerified && !verifiedPhone) {
+          return {
+            needsPhone: false,
+            status: 409,
+            code: 'VERIFIED_LINK_REQUIRED',
+            error: 'Verified email or phone is required to link this sign-in method.',
+          };
+        }
+        user.firebaseUid = firebaseUid;
+        modified = true;
+      }
+      if (verifiedPhone && !user.phoneVerified) { user.phoneVerified = true; modified = true; }
+      if (email && emailVerified && !user.email) { user.email = email; modified = true; }
       if (safeName && (allowNameOverride || !user.name || user.name === 'नया उपयोगकर्ता') && safeName !== user.name) {
         user.name = safeName;
         modified = true;
@@ -1201,8 +1224,8 @@ async function upsertAuthenticatedUserAndIssueToken({
     if (!localData.users) localData.users = [];
     if (userId) user = localData.users.find((u) => u.id === userId);
     if (!user && firebaseUid) user = localData.users.find((u) => u.firebaseUid === firebaseUid);
-    if (!user && email) user = localData.users.find((u) => u.email === email);
-    if (!user && cleanPhone) user = localData.users.find((u) => u.phone === cleanPhone);
+    if (!user && email && (emailVerified || !firebaseUid)) user = localData.users.find((u) => u.email === email);
+    if (!user && cleanPhone && (verifiedPhone || !firebaseUid)) user = localData.users.find((u) => u.phone === cleanPhone);
 
     if (!user) {
       if (!cleanPhone || cleanPhone.length !== 10) return { needsPhone: true };
@@ -1212,7 +1235,8 @@ async function upsertAuthenticatedUserAndIssueToken({
       user = {
         id: `u_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
         phone: cleanPhone,
-        email: email || '',
+        phoneVerified: Boolean(verifiedPhone),
+        email: emailVerified ? email || '' : (!firebaseUid ? email || '' : ''),
         firebaseUid: firebaseUid || '',
         name: safeName || 'नया उपयोगकर्ता',
         role: normalizedRole,
@@ -1230,9 +1254,29 @@ async function upsertAuthenticatedUserAndIssueToken({
       // Do NOT create blank placeholder KYC rows before onboarding submits real details/docs!
       writeLocalDb(localData);
     } else {
+      if (firebaseUid && user.firebaseUid && user.firebaseUid !== firebaseUid) {
+        return {
+          needsPhone: false,
+          status: 409,
+          code: 'ACCOUNT_LINK_CONFLICT',
+          error: 'This account is already linked to a different sign-in identity. Please use your original login method.',
+        };
+      }
       let modified = false;
-      if (firebaseUid && !user.firebaseUid) { user.firebaseUid = firebaseUid; modified = true; }
-      if (email && !user.email) { user.email = email; modified = true; }
+      if (firebaseUid && !user.firebaseUid) {
+        if (!emailVerified && !verifiedPhone) {
+          return {
+            needsPhone: false,
+            status: 409,
+            code: 'VERIFIED_LINK_REQUIRED',
+            error: 'Verified email or phone is required to link this sign-in method.',
+          };
+        }
+        user.firebaseUid = firebaseUid;
+        modified = true;
+      }
+      if (verifiedPhone && !user.phoneVerified) { user.phoneVerified = true; modified = true; }
+      if (email && emailVerified && !user.email) { user.email = email; modified = true; }
       if (safeName && (allowNameOverride || !user.name || user.name === 'नया उपयोगकर्ता')) { user.name = safeName; modified = true; }
       if (safeAvatar && !user.avatarUrl) { user.avatarUrl = safeAvatar; modified = true; }
       if (safeIdProof && !user.idProofUrl) { user.idProofUrl = safeIdProof; modified = true; }
@@ -1684,10 +1728,11 @@ app.post('/api/auth/verify-otp', aiRateLimiter('verify_otp_ip', 20), async (req,
       safeAvatar,
       safeIdProof,
       allowNameOverride: true,
+      verifiedPhone: true,
     });
 
     if (authResult.error) {
-      return res.status(403).json({ error: authResult.error });
+      return res.status(authResult.status || 403).json({ code: authResult.code, error: authResult.error });
     }
     if (authResult.needsPhone) {
       return res.status(400).json({ error: 'अमान्य मोबाइल नंबर।' });
@@ -1845,6 +1890,7 @@ app.post('/api/auth/login-password', aiRateLimiter('pw_login_ip', 20), async (re
       return res.status(401).json({ code: 'INVALID_PASSWORD', error: 'Incorrect password. Please try again.' });
     }
     const authResult = await upsertAuthenticatedUserAndIssueToken({
+      userId: user._id ? user._id.toString() : user.id,
       cleanPhone: user.phone,
       email: user.email || cleanEmail,
       safeName: user.name,
@@ -2022,13 +2068,19 @@ app.post('/api/auth/firebase', aiRateLimiter('firebase_auth_ip', 25), async (req
     const authResult = await upsertAuthenticatedUserAndIssueToken({
       cleanPhone,
       firebaseUid: decoded.uid,
-      email: decoded.emailVerified ? decoded.email : decoded.email || '',
+      email: decoded.emailVerified ? decoded.email : '',
       safeName,
       normalizedRole,
       safeTrade,
       safeAvatar,
       safeIdProof,
+      verifiedPhone: Boolean(decoded.phone),
+      emailVerified: Boolean(decoded.emailVerified),
     });
+
+    if (authResult.error) {
+      return res.status(authResult.status || 403).json({ code: authResult.code, error: authResult.error });
+    }
 
     if (authResult.needsPhone) {
       return res.json({
@@ -2361,11 +2413,16 @@ app.post('/api/upload', optionalAuth, aiRateLimiter('upload', 20), async (req, r
       });
     }
 
-    // Full-buffer active HTML/SVG/Script scan to stop trailing XSS/polyglot payloads
+    // Full-buffer active HTML/SVG/Script scan + PDF active-action scan to stop XSS/polyglot/malicious payloads
     const fullLatin1 = buffer.toString('latin1');
     if (/<\s*svg\b|<\s*script\b|<\s*html\b|<!doctype|<\?xml|<\s*iframe\b|\bon(load|error|click)\s*=/i.test(fullLatin1)) {
       return res.status(400).json({
         error: 'असुरक्षित फाइल सामग्री (SVG/HTML/Script) अस्वीकृत की गई है।',
+      });
+    }
+    if (mimeType === 'application/pdf' && /\/(JavaScript|JS|Launch|OpenAction|EmbeddedFile)\b/i.test(fullLatin1)) {
+      return res.status(400).json({
+        error: 'असुरक्षित PDF सामग्री (स्क्रिप्ट/एम्बेडेड निष्पादन) अस्वीकृत की गई है।',
       });
     }
 
@@ -2478,6 +2535,148 @@ app.post('/api/upload', optionalAuth, aiRateLimiter('upload', 20), async (req, r
   } catch (err) {
     console.error('File Upload Error:', err);
     res.status(500).json({ error: 'अपलोड विफल रहा: ' + err.message });
+  }
+});
+
+// Helper: Generate & verify short-lived HMAC-signed private document preview URLs (never embeds JWT or Cloudinary secrets!)
+function signPrivateFilePreviewUrl(fileRef, uid, ttlSeconds = 300) {
+  const safeRef = String(fileRef || '').trim();
+  const safeUid = String(uid || '').trim();
+  const exp = Math.floor(Date.now() / 1000) + Math.max(30, Math.min(900, ttlSeconds));
+  const sig = crypto
+    .createHmac('sha256', JWT_SECRET)
+    .update(`priv_preview:${safeRef}:${safeUid}:${exp}`)
+    .digest('hex');
+  return {
+    url: `/api/files/private/${encodeURIComponent(safeRef)}?uid=${encodeURIComponent(safeUid)}&exp=${exp}&sig=${sig}`,
+    expiresAt: new Date(exp * 1000).toISOString(),
+  };
+}
+
+function verifyPrivateFileSig(fileRef, uid, expStr, sigStr) {
+  const exp = Number(expStr);
+  if (!fileRef || !uid || !sigStr || !Number.isFinite(exp)) return false;
+  if (exp < Math.floor(Date.now() / 1000)) return false;
+  const expected = crypto
+    .createHmac('sha256', JWT_SECRET)
+    .update(`priv_preview:${String(fileRef).trim()}:${String(uid).trim()}:${exp}`)
+    .digest('hex');
+  const a = Buffer.from(String(sigStr));
+  const b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// 5b. Secure Private Document Streaming (Bearer Auth OR 5-min HMAC-signed URL, strict owner/Admin check + audit log)
+app.get('/api/files/private/:ref', optionalAuth, async (req, res) => {
+  try {
+    const rawRef = String(req.params.ref || '').trim();
+    if (!rawRef || rawRef.includes('..') || rawRef.includes('/') || rawRef.includes('\\')) {
+      return res.status(400).json({ error: 'Invalid file reference.' });
+    }
+    const sigOk = verifyPrivateFileSig(rawRef, req.query.uid, req.query.exp, req.query.sig);
+    const actorUid = req.user?.userId || (sigOk ? String(req.query.uid || '') : '');
+    const isAdmin = req.user && String(req.user.role || '').toUpperCase() === 'ADMIN';
+    if (!actorUid && !isAdmin) {
+      return res.status(401).json({ error: 'Authentication or valid signed preview link required.' });
+    }
+
+    if (!isAdmin) {
+      let authorized = false;
+      const actorSetuId = req.user?.setuId || '';
+      const actorContractorId = req.user?.contractorId || '';
+      const localData = readLocalDb();
+      const pf = (localData.privateFiles || []).find((f) => f.privateRef === rawRef || f.filename === rawRef);
+      if (pf && pf.ownerId && (pf.ownerId === actorUid || (actorSetuId && pf.ownerId === actorSetuId))) {
+        authorized = true;
+      }
+      if (!authorized) {
+        if (getDbStatus().isMongoConnected) {
+          const ownC = await models.Contractor.findOne({
+            $or: [
+              ...(actorUid ? [{ userId: actorUid }] : []),
+              ...(actorContractorId ? [{ customId: actorContractorId }] : []),
+            ],
+          }).lean();
+          if (ownC) {
+            const ownRefs = [
+              ownC.resumeUrl,
+              ownC.panDocUrl,
+              ownC.aadhaarDocRef,
+              ownC.degreeMarksheetUrl,
+              ownC.tradeLicenseUrl,
+              ...(Array.isArray(ownC.assessorDocuments) ? ownC.assessorDocuments.map((d) => d.fileRef) : []),
+            ].filter(Boolean);
+            if (ownRefs.includes(rawRef)) authorized = true;
+          }
+          if (!authorized && models.AssessorAssignment) {
+            const ownAsg = await models.AssessorAssignment.findOne({
+              assessorUserId: actorUid,
+              $or: [{ reportFileRef: rawRef }, { 'evidence.fileRef': rawRef }],
+            }).lean();
+            if (ownAsg) authorized = true;
+          }
+        } else {
+          const ownC = (localData.contractors || []).find(
+            (c) => (actorUid && String(c.userId || '') === actorUid) || (actorContractorId && (c.customId === actorContractorId || c.id === actorContractorId))
+          );
+          if (ownC) {
+            const ownRefs = [
+              ownC.resumeUrl,
+              ownC.panDocUrl,
+              ownC.aadhaarDocRef,
+              ownC.degreeMarksheetUrl,
+              ownC.tradeLicenseUrl,
+              ...(Array.isArray(ownC.assessorDocuments) ? ownC.assessorDocuments.map((d) => d.fileRef) : []),
+            ].filter(Boolean);
+            if (ownRefs.includes(rawRef)) authorized = true;
+          }
+          if (!authorized) {
+            const ownAsg = (localData.assessorAssignments || []).find(
+              (a) =>
+                String(a.assessorUserId || '') === actorUid &&
+                (a.reportFileRef === rawRef || (Array.isArray(a.evidence) && a.evidence.some((ev) => ev.fileRef === rawRef)))
+            );
+            if (ownAsg) authorized = true;
+          }
+        }
+      }
+      if (!authorized) {
+        return res.status(403).json({ error: 'Not authorized to access this private document.' });
+      }
+    }
+
+    if (typeof recordAdminAuditFn === 'function') {
+      await recordAdminAuditFn(
+        { userId: actorUid || 'ADMIN', role: isAdmin ? 'ADMIN' : 'OWNER' },
+        'PRIVATE_DOCUMENT_ACCESSED',
+        'DOCUMENT',
+        rawRef.startsWith('cld_asset:') ? `cld_asset:...${rawRef.slice(-6)}` : path.basename(rawRef).slice(-16),
+        { accessMode: sigOk ? 'SIGNED_URL' : 'BEARER' }
+      ).catch(() => {});
+    }
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+
+    if (rawRef.startsWith('cld_asset:')) {
+      const assetId = rawRef.slice('cld_asset:'.length).trim();
+      const signedDownloadUrl = buildCloudinaryAssetDownloadUrl(assetId);
+      if (!signedDownloadUrl) {
+        return res.status(503).json({ error: 'Cloudinary credentials are not configured.' });
+      }
+      const upstream = await fetch(signedDownloadUrl, { signal: AbortSignal.timeout(15000) });
+      if (!upstream.ok) return res.status(404).json({ error: 'Document not found in private cloud vault.' });
+      const cType = upstream.headers.get('content-type') || 'application/octet-stream';
+      const arrBuf = await upstream.arrayBuffer();
+      res.setHeader('Content-Type', cType);
+      return res.send(Buffer.from(arrBuf));
+    }
+
+    const filePath = path.join(PRIVATE_UPLOADS_DIR, path.basename(rawRef));
+    if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Private document file not found.' });
+    return res.sendFile(filePath);
+  } catch (err) {
+    return res.status(500).json({ error: 'Unable to load private document: ' + err.message });
   }
 });
 
@@ -8803,6 +9002,12 @@ registerAssessorRoutes(app, {
   asStr,
   buildIdQuery,
   emitNotification,
+  signPrivateFilePreviewUrl,
+  recordAudit: (actor, action, targetType, targetId, details) =>
+    typeof recordAdminAuditFn === 'function'
+      ? recordAdminAuditFn(actor, action, targetType, targetId, details)
+      : Promise.resolve(),
+  feePolicy: SETU_FEE_POLICY,
 });
 
 registerAdminExtraRoutes(app, {
