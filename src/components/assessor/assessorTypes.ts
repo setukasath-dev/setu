@@ -228,6 +228,14 @@ export function cleanMaskedId(raw = ''): string {
   return String(raw || '').replace(/^आधार:\s*/i, '').replace(/^PAN:\s*/i, '').trim();
 }
 
+export function cleanAssessorBio(raw = '', qualification = '', experienceYears = 0): string {
+  const b = String(raw || '').trim();
+  if (/SETU पंजीकृत विशेषज्ञ \/ कारीगर|स्वयं के उपकरण उपलब्ध/.test(b)) {
+    return [qualification, experienceYears > 0 ? `${experienceYears} yrs experience` : ''].filter(Boolean).join(' • ') || '';
+  }
+  return b;
+}
+
 export function cleanAssessorSkills(raw: string[] = []): string[] {
   const map: Record<string, string> = {
     assessor_skill_nsdc: 'Skill Assessment',
@@ -238,6 +246,7 @@ export function cleanAssessorSkills(raw: string[] = []): string[] {
     audit_kyc_bgv: 'KYC Verification',
     audit_agri_crop_check: 'Agri / Stock Audit',
     audit_other: 'General Audit',
+    audit_assessment: 'Assessment & Audit',
   };
   const seen = new Set<string>();
   const out: string[] = [];
@@ -245,6 +254,13 @@ export function cleanAssessorSkills(raw: string[] = []): string[] {
     let s = String(item || '').trim();
     if (!s || s === 'SETU पंजीकृत' || s === 'SETU पंजीकृत पार्टनर') continue;
     if (map[s.toLowerCase()]) s = map[s.toLowerCase()];
+    else if (/मान्यता एवं गुणवत्ता|थर्ड-पार्टी क्वालिटी/.test(s)) s = 'Quality Audit';
+    else if (/कौशल मूल्यांकन|एनएसडीसी|nsdc|skill assessment/i.test(s)) s = 'Skill Assessment';
+    else if (/सिविल,\s*सड़क|tpi|थर्ड-पार्टी इंजीनियरिंग/i.test(s)) s = 'Civil / TPI Audit';
+    else if (/मार्केट रिसर्च|फील्ड सर्वेयर|capi/i.test(s)) s = 'Field Survey';
+    else if (/मिस्ट्री शॉपिंग|ब्रांड ऑडिट|रिटेल वेरिफायर/i.test(s)) s = 'Mystery Audit';
+    else if (/फील्ड kyc|एड्रेस.*वेरिफिकेशन/i.test(s)) s = 'KYC Verification';
+    else if (/फसल कटाई|गोदाम स्टॉक|एग्री ऑडिटर/i.test(s)) s = 'Agri / Stock Audit';
     else {
       s = s.replace(/\s*\([^)]{10,}\)\s*$/g, '').trim();
       if (/^[a-z0-9_]+$/i.test(s) && s.includes('_')) continue;

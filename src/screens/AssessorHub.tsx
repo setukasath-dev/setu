@@ -22,6 +22,9 @@ import {
   AssessorOwnerProfile,
   AssessorPaymentsData,
   AssessorTabId,
+  cleanAssessorBio,
+  cleanAssessorSkills,
+  cleanMaskedId,
   computeProfileCompletion,
   evaluateAssessorJobMatch,
   fmtInr,
@@ -50,7 +53,7 @@ function buildFallbackProfile(c: Contractor): AssessorOwnerProfile {
     subCategory: c.subCategory || '',
     specialtyHindi: c.specialtyHindi || '',
     avatar: c.avatar || '',
-    bio: c.bio || '',
+    bio: cleanAssessorBio(c.bio || '', (c as any).qualification || '', Number(c.experienceYears) || 0),
     city: c.city || '',
     locality: c.locality || '',
     state: (c as any).state || '',
@@ -67,13 +70,13 @@ function buildFallbackProfile(c: Contractor): AssessorOwnerProfile {
     qualifications: Array.isArray((c as any).qualifications) ? (c as any).qualifications : [],
     certifications: Array.isArray((c as any).certifications) ? (c as any).certifications : [],
     sectors: Array.isArray((c as any).sectors) ? (c as any).sectors : [],
-    skills: Array.isArray(c.skills) ? c.skills : [],
+    skills: cleanAssessorSkills(Array.isArray(c.skills) ? c.skills : []),
     projects: (c as any).projects || '',
     workExperience: Array.isArray((c as any).workExperience) ? (c as any).workExperience : [],
     portfolioPhotos: Array.isArray(c.portfolioPhotos) ? c.portfolioPhotos : [],
     resumeUrl: (c as any).resumeUrl ? 'UPLOADED' : '',
     panMasked: (c as any).panNumber ? `XXXXXX${String((c as any).panNumber).slice(-4)}` : '',
-    aadhaarMasked: (c as any).aadhaarNumber || '',
+    aadhaarMasked: cleanMaskedId((c as any).aadhaarNumber || ''),
     hasDob: Boolean((c as any).dob),
     hasBankOrUpi: Boolean(c.bankAccount || c.upiId),
     assessorDocuments: Array.isArray((c as any).assessorDocuments) ? (c as any).assessorDocuments : [],
@@ -99,6 +102,7 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
 
   const [tab, setTab] = useState<AssessorTabId>('DASHBOARD');
   const [profile, setProfile] = useState<AssessorOwnerProfile>(() => buildFallbackProfile(contractor));
+  const [profileLoaded, setProfileLoaded] = useState(false);
   const [jobs, setJobs] = useState<JobPostItem[]>([]);
   const [assignments, setAssignments] = useState<AssessorAssignment[]>([]);
   const [payments, setPayments] = useState<AssessorPaymentsData | null>(null);
@@ -118,7 +122,10 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
         ApiService.getAssessorAssignments().catch(() => null),
         ApiService.getAssessorPayments().catch(() => null),
       ]);
-      if (profRes?.success && profRes.profile) setProfile(profRes.profile);
+      if (profRes?.success && profRes.profile) {
+        setProfile(profRes.profile);
+        setProfileLoaded(true);
+      }
       if (jobsRes?.success && Array.isArray(jobsRes.data)) setJobs(jobsRes.data);
       if (asgRes?.success && Array.isArray(asgRes.data)) setAssignments(asgRes.data);
       if (payRes?.success) setPayments(payRes);
@@ -221,6 +228,7 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
     if (tab === 'PROFILE') {
       return (
         <AssessorProfileTab
+          key={profileLoaded ? `loaded_${profile.id}` : `fallback_${profile.id}`}
           profile={profile}
           isHi={isHi}
           onProfileUpdated={(next) => {
