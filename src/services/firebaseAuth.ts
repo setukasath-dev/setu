@@ -90,6 +90,11 @@ export function mapFirebaseErrorMessage(err: any, language: Language = 'hi'): st
   if (code === 'auth/too-many-requests') {
     return isEn ? 'Too many attempts. Please wait a few minutes and try again.' : 'बहुत अधिक प्रयास किए गए। कृपया कुछ मिनट बाद पुनः प्रयास करें।';
   }
+  if (code === 'auth/internal-error' || code === 'auth/network-request-failed') {
+    return isEn
+      ? 'Google sign-in could not open in this window. Please retry or use Email Sign-In below.'
+      : 'इस विंडो में Google लॉगिन नहीं खुल सका। कृपया दोबारा प्रयास करें या नीचे ईमेल से लॉगिन करें।';
+  }
   return err?.message || (isEn ? 'Firebase authentication failed.' : 'Firebase प्रमाणीकरण विफल रहा।');
 }
 
@@ -99,12 +104,26 @@ export async function signInWithFirebaseGoogle(): Promise<FirebaseSignInOutput |
   }
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
+  const isStandalonePwa =
+    typeof window !== 'undefined' &&
+    (Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches) ||
+      Boolean((window.navigator as any)?.standalone));
+  if (isStandalonePwa) {
+    await signInWithRedirect(firebaseAuth, provider);
+    return null;
+  }
   try {
     const cred = await signInWithPopup(firebaseAuth, provider);
     const idToken = await cred.user.getIdToken();
     return formatCredentialOutput(cred, idToken);
   } catch (err: any) {
-    if (err?.code === 'auth/popup-blocked') {
+    const code = String(err?.code || '');
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/internal-error' ||
+      code === 'auth/operation-not-supported-in-this-environment' ||
+      code === 'auth/web-storage-unsupported'
+    ) {
       await signInWithRedirect(firebaseAuth, provider);
       return null;
     }
