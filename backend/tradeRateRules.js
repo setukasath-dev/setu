@@ -150,7 +150,12 @@ function validateContractorTradeRates(category, payload = {}, strictValidation =
   }
 
   // Assessor / Field Audit profile uses qualification, experience, projects & documents — no Rate Card required
-  if (category === 'audit_assessment') {
+  const isAssessorExempt =
+    category === 'audit_assessment' ||
+    primaryMode === 'assessor_profile' ||
+    /audit_assessment/i.test(String(payload.mainCategory || '')) ||
+    String(payload.primaryRateType || '').trim().toLowerCase() === 'assessor profile';
+  if (isAssessorExempt) {
     return { ok: true };
   }
 

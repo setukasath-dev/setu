@@ -2637,7 +2637,13 @@ app.post('/api/partners/register', optionalAuth, aiRateLimiter('partner_register
     const safeMainCategory = asStr(partnerData.mainCategory || '', 120).trim();
     const safeSubCategory = asStr(partnerData.subCategory || '', 140).trim();
     const explicitCat = String(partnerData.category || '').trim().toLowerCase();
-    const category = VALID_CONTRACTOR_CATEGORIES.includes(explicitCat)
+    const isAssessorPayload =
+      explicitCat === 'audit_assessment' ||
+      String(partnerData.primaryRateMode || '').trim().toLowerCase() === 'assessor_profile' ||
+      /audit_assessment/i.test(String(partnerData.mainCategory || ''));
+    const category = isAssessorPayload
+      ? 'audit_assessment'
+      : VALID_CONTRACTOR_CATEGORIES.includes(explicitCat)
       ? explicitCat
       : mapTradeToCategory(safeSubCategory || safeTradeOrShop || partnerData.category);
     const rawTier = String(partnerData.partnerTier || '').trim().toUpperCase();

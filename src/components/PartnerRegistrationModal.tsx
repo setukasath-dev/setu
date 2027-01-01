@@ -284,13 +284,33 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
       const tk = TURNKEY_ATOZ_CATEGORIES[0];
       return `${tk.nameHi} (${tk.nameEn})`;
     }
-    return `${SERVICE_CATEGORIES[0].subcategories[0].nameHi} (${SERVICE_CATEGORIES[0].subcategories[0].nameEn})`;
+    const initMain =
+      (initialMatchedDraft?.selectedMainCatId &&
+        visibleKarigarCategories.find((c) => c.id === initialMatchedDraft.selectedMainCatId)) ||
+      visibleKarigarCategories[0] ||
+      SERVICE_CATEGORIES[0];
+    const initSub =
+      (initialMatchedDraft?.selectedSubCatId &&
+        initMain.subcategories.find((s) => s.id === initialMatchedDraft.selectedSubCatId)) ||
+      initMain.subcategories[0] ||
+      SERVICE_CATEGORIES[0].subcategories[0];
+    return `${initSub.nameHi} (${initSub.nameEn})`;
   });
-  const [resolvedCanonicalCat, setResolvedCanonicalCat] = useState<string>(
-    resolvedIncomingTier === 'TURNKEY_CONTRACTOR'
-      ? 'turnkey_builder'
-      : SERVICE_CATEGORIES[0].subcategories[0].canonicalTradeId
-  );
+  const [resolvedCanonicalCat, setResolvedCanonicalCat] = useState<string>(() => {
+    if (resolvedIncomingTier === 'TURNKEY_CONTRACTOR') return 'turnkey_builder';
+    const initMain =
+      (initialMatchedDraft?.selectedMainCatId &&
+        visibleKarigarCategories.find((c) => c.id === initialMatchedDraft.selectedMainCatId)) ||
+      visibleKarigarCategories[0] ||
+      SERVICE_CATEGORIES[0];
+    if (initMain.id === 'audit_assessment') return 'audit_assessment';
+    const initSub =
+      (initialMatchedDraft?.selectedSubCatId &&
+        initMain.subcategories.find((s) => s.id === initialMatchedDraft.selectedSubCatId)) ||
+      initMain.subcategories[0] ||
+      SERVICE_CATEGORIES[0].subcategories[0];
+    return initSub.canonicalTradeId || initMain.id;
+  });
   const [vendorCategoryId, setVendorCategoryId] = useState<string>(
     initialMatchedDraft?.vendorCategoryId || SUPPLIER_STORE_CATEGORIES[0].id
   );
@@ -1227,6 +1247,8 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
     const resolvedCategory =
       partnerTier === 'TURNKEY_CONTRACTOR'
         ? 'turnkey_builder'
+        : isAssessorFlow
+        ? 'audit_assessment'
         : resolvedCanonicalCat || activeTradeProfile.id;
     const activeMain = SERVICE_CATEGORIES.find((m) => m.id === selectedMainCatId);
     const activeSub = activeMain?.subcategories.find((s) => s.id === selectedSubCatId);

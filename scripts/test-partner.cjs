@@ -513,6 +513,33 @@ test('7. Public /api/health hides DB hostname and REQUIRE_OTP_FOR_PARTNER_REGIST
     assert.equal(nonAssessorNoRate.status, 400, 'Non-assessor trades MUST still require rate card');
     assert.match(String(nonAssessorJson.error || ''), /दर|rate/i, `expected rate error, got: ${JSON.stringify(nonAssessorJson)}`);
 
+    // Assessor payload with stale default category ('mason') + primaryRateMode='assessor_profile' MUST normalize to audit_assessment and succeed!
+    const staleAssessorRes = await fetch(`${base}/api/partners/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-idempotency-key': 'idem_assessor_stale_cat_1' },
+      body: JSON.stringify({
+        name: 'Stale Cat Assessor',
+        role: 'CONTRACTOR',
+        partnerTier: 'SKILLED_WORKER',
+        category: 'mason',
+        primaryRateMode: 'assessor_profile',
+        primaryRateType: 'Assessor Profile',
+        mainCategory: 'Audit & Assessment (ऑडिट व असेसर)',
+        phone: '9876566666',
+        email: 'stale_assessor@test.local',
+        aadhaarNumber: '234567890124',
+        panNumber: 'ABCDE1234F',
+        qualification: 'B.Sc',
+        city: 'Bhopal',
+        strictValidation: true,
+        dailyWageRate: null,
+        contractUnitRate: null,
+      }),
+    });
+    const staleAssessorJson = await staleAssessorRes.json();
+    assert.equal(staleAssessorRes.status, 200, `Assessor with stale default category must still succeed: ${JSON.stringify(staleAssessorJson)}`);
+    assert.equal(staleAssessorJson.contractor?.category, 'audit_assessment');
+
     // === ASSESSOR HUB END-TO-END SECURITY, LIFECYCLE, OVERLAP & PAYMENT VERIFICATION ===
     const assessorTok = assessorJson.token;
     const assessorId = assessorJson.contractor?.customId || assessorJson.contractor?.id;
