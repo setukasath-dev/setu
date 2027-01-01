@@ -2256,7 +2256,21 @@ export const ApiService = {
       method: 'POST',
       headers: ApiService.getHeaders(),
       body: JSON.stringify({ action }),
+    }, 30000);
+  },
+
+  getPartnerKycStatus: async () => {
+    return ApiService.requestJson('/partner/kyc/status', {
+      headers: ApiService.getHeaders(),
     }, 15000);
+  },
+
+  reapplyPartnerKyc: async (note = '') => {
+    return ApiService.requestJson('/partner/kyc/reapply', {
+      method: 'POST',
+      headers: ApiService.getHeaders(),
+      body: JSON.stringify({ note }),
+    }, 20000);
   },
 
   getPartnerNearbyLeads: async (city = '') => {

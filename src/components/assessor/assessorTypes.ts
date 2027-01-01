@@ -73,6 +73,12 @@ export interface AssessorOwnerProfile {
   available: boolean;
   verified: boolean;
   moderationStatus: string;
+  kycStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'NOT_SUBMITTED';
+  kycReviewerNotes?: string;
+  kycReviewedAt?: string;
+  kycResubmittedAt?: string;
+  kycResubmitNote?: string;
+  kycResubmissionCount?: number;
   rating: number;
   reviewsCount: number;
   jobsCompleted: number;

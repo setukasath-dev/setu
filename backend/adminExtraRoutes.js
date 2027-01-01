@@ -622,17 +622,31 @@ function registerAdminExtraRoutes(app, deps) {
             models.Material.deleteMany({ isSampleSeed: true }),
           ]);
         } else {
-          for (const c of pack.contractors) {
-            await models.Contractor.updateOne({ customId: c.customId }, { $set: c }, { upsert: true });
+          const ops = [
+            models.Contractor.bulkWrite(
+              pack.contractors.map((c) => ({
+                updateOne: { filter: { customId: c.customId }, update: { $set: c }, upsert: true },
+              })),
+              { ordered: false }
+            ),
+            models.Material.bulkWrite(
+              pack.materials.map((m) => ({
+                updateOne: { filter: { customId: m.customId }, update: { $set: m }, upsert: true },
+              })),
+              { ordered: false }
+            ),
+          ];
+          if (models.Supplier && pack.suppliers.length > 0) {
+            ops.push(
+              models.Supplier.bulkWrite(
+                pack.suppliers.map((s) => ({
+                  updateOne: { filter: { customId: s.customId }, update: { $set: s }, upsert: true },
+                })),
+                { ordered: false }
+              )
+            );
           }
-          if (models.Supplier) {
-            for (const s of pack.suppliers) {
-              await models.Supplier.updateOne({ customId: s.customId }, { $set: s }, { upsert: true });
-            }
-          }
-          for (const m of pack.materials) {
-            await models.Material.updateOne({ customId: m.customId }, { $set: m }, { upsert: true });
-          }
+          await Promise.all(ops);
         }
       } else {
         const localData = readLocalDb();
@@ -647,14 +661,25 @@ function registerAdminExtraRoutes(app, deps) {
         writeLocalDb(localData);
       }
 
-      if (typeof syncRagIndexFromDb === 'function') await syncRagIndexFromDb();
-      if (typeof recordAdminAuditFn === 'function') {
-        await recordAdminAuditFn(req.user, `SAMPLE_DATA_${action}`, 'SYSTEM', 'sample_seed', {
-          contractors: pack.contractors.length,
-          suppliers: pack.suppliers.length,
-          materials: pack.materials.length,
-        });
+      const sideEffects = [];
+      if (typeof syncRagIndexFromDb === 'function') {
+        sideEffects.push(
+          Promise.race([
+            syncRagIndexFromDb().catch(() => {}),
+            new Promise((resolve) => setTimeout(resolve, 2000)),
+          ])
+        );
       }
+      if (typeof recordAdminAuditFn === 'function') {
+        sideEffects.push(
+          recordAdminAuditFn(req.user, `SAMPLE_DATA_${action}`, 'SYSTEM', 'sample_seed', {
+            contractors: pack.contractors.length,
+            suppliers: pack.suppliers.length,
+            materials: pack.materials.length,
+          }).catch(() => {})
+        );
+      }
+      if (sideEffects.length > 0) await Promise.all(sideEffects);
 
       const seededNow = action === 'SEED';
       return res.json({

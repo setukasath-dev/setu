@@ -7885,6 +7885,256 @@ app.get('/api/ai/insights', (req, res) => {
   });
 });
 
+// Strict owner-only lookup for Partner KYC status & rejection reason (NEVER match by phone!)
+async function lookupPartnerKycForUser(user) {
+  if (!user || !user.userId) return null;
+  const uid = String(user.userId);
+  if (getDbStatus().isMongoConnected) {
+    const kyc = await models.KycApplication.findOne({ userId: uid })
+      .sort({ updatedAt: -1, createdAt: -1 })
+      .lean();
+    if (!kyc) return null;
+    return {
+      id: kyc.customId || (kyc._id ? kyc._id.toString() : ''),
+      status: String(kyc.status || 'PENDING').toUpperCase(),
+      reviewerNotes: kyc.reviewerNotes || '',
+      previousReviewerNotes: kyc.previousReviewerNotes || '',
+      appliedDate: kyc.appliedDate || '',
+      reviewedAt: kyc.reviewedAt ? new Date(kyc.reviewedAt).toISOString() : '',
+      resubmitNote: kyc.resubmitNote || '',
+      resubmittedAt: kyc.resubmittedAt ? new Date(kyc.resubmittedAt).toISOString() : '',
+      resubmissionCount: Number(kyc.resubmissionCount) || 0,
+    };
+  }
+  const localData = readLocalDb();
+  const matches = (localData.kycApplications || []).filter((k) => String(k.userId || '') === uid);
+  if (matches.length === 0) return null;
+  const kyc = matches[0];
+  return {
+    id: kyc.customId || kyc.id || '',
+    status: String(kyc.status || 'PENDING').toUpperCase(),
+    reviewerNotes: kyc.reviewerNotes || '',
+    previousReviewerNotes: kyc.previousReviewerNotes || '',
+    appliedDate: kyc.appliedDate || '',
+    reviewedAt: kyc.reviewedAt ? String(kyc.reviewedAt) : '',
+    resubmitNote: kyc.resubmitNote || '',
+    resubmittedAt: kyc.resubmittedAt ? String(kyc.resubmittedAt) : '',
+    resubmissionCount: Number(kyc.resubmissionCount) || 0,
+  };
+}
+
+// 19a. Partner KYC Status (self-only; zero sensitive ID numbers or private file paths)
+app.get('/api/partner/kyc/status', requireAuth, async (req, res) => {
+  try {
+    const kyc = await lookupPartnerKycForUser(req.user);
+    return res.json({
+      success: true,
+      kyc: kyc || {
+        id: '',
+        status: 'NOT_SUBMITTED',
+        reviewerNotes: '',
+        previousReviewerNotes: '',
+        appliedDate: '',
+        reviewedAt: '',
+        resubmitNote: '',
+        resubmittedAt: '',
+        resubmissionCount: 0,
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// 19b. Partner KYC Re-apply / Resubmit after rejection (strictly owner-scoped, never auto-verifies!)
+app.post('/api/partner/kyc/reapply', requireAuth, aiRateLimiter('kyc_reapply', 10), async (req, res) => {
+  try {
+    if (!['CONTRACTOR', 'VENDOR'].includes(req.user.role)) {
+      return res.status(403).json({ error: 'Only partner accounts can re-apply for KYC.' });
+    }
+    const uid = String(req.user.userId || '');
+    if (!uid) return res.status(401).json({ error: 'Authentication required.' });
+    const note = asStr(req.body?.note || '', 300).trim();
+    const now = new Date();
+    const todayLabel = now.toLocaleDateString('hi-IN');
+
+    if (getDbStatus().isMongoConnected) {
+      const userDoc = mongoose.Types.ObjectId.isValid(uid) ? await models.User.findById(uid) : null;
+      if (!userDoc) return res.status(404).json({ error: 'Partner account not found.' });
+      if (userDoc.kycVerified === true) {
+        return res.status(400).json({ error: 'आपकी KYC पहले से स्वीकृत है।' });
+      }
+      const [contractor, supplier] = await Promise.all([
+        models.Contractor.findOne({ userId: uid }),
+        models.Supplier ? models.Supplier.findOne({ userId: uid }) : null,
+      ]);
+      let kyc = await models.KycApplication.findOne({ userId: uid }).sort({ updatedAt: -1, createdAt: -1 });
+      if (kyc && kyc.status === 'APPROVED') {
+        return res.status(400).json({ error: 'आपकी KYC पहले से स्वीकृत है।' });
+      }
+      const isSuspended =
+        (contractor && contractor.moderationStatus === 'SUSPENDED' && !contractor.verified) ||
+        (supplier && supplier.moderationStatus === 'SUSPENDED' && !supplier.verified);
+      if (kyc && kyc.status === 'PENDING' && !isSuspended) {
+        return res.status(409).json({ error: 'आपका KYC आवेदन पहले से समीक्षा में है।' });
+      }
+
+      if (kyc) {
+        kyc.previousReviewerNotes = kyc.reviewerNotes || kyc.previousReviewerNotes || '';
+        kyc.reviewerNotes = '';
+        kyc.status = 'PENDING';
+        kyc.appliedDate = todayLabel;
+        kyc.resubmitNote = note;
+        kyc.resubmittedAt = now;
+        kyc.resubmissionCount = (Number(kyc.resubmissionCount) || 0) + 1;
+        await kyc.save();
+      } else {
+        kyc = await models.KycApplication.create({
+          customId: `kyc_${userDoc.setuId || Date.now()}`,
+          userId: uid,
+          name: userDoc.name || contractor?.name || supplier?.ownerName || 'SETU Partner',
+          role: userDoc.role === 'VENDOR' ? 'VENDOR' : 'CONTRACTOR',
+          partnerTier: userDoc.partnerTier || contractor?.partnerTier || (userDoc.role === 'VENDOR' ? 'SUPPLIER' : 'SKILLED_WORKER'),
+          applicationRefId: userDoc.applicationRefId || '',
+          tradeOrShop: userDoc.tradeOrShop || contractor?.specialtyHindi || supplier?.shopName || 'पंजीकृत भागीदार',
+          phone: userDoc.phone || '',
+          docType: contractor?.aadhaarNumber ? 'AADHAAR' : contractor?.panNumber ? 'PAN' : 'ID',
+          docNumber: userDoc.setuId || `REAPPLY-${Date.now().toString().slice(-6)}`,
+          status: 'PENDING',
+          appliedDate: todayLabel,
+          resubmitNote: note,
+          resubmittedAt: now,
+          resubmissionCount: 1,
+        });
+      }
+
+      if (contractor) {
+        contractor.moderationStatus = 'PENDING';
+        contractor.verified = false;
+        await contractor.save();
+      }
+      if (supplier) {
+        supplier.moderationStatus = 'PENDING';
+        supplier.verified = false;
+        await supplier.save();
+      }
+
+      await recordAdminAuditFn(req.user, 'KYC_REAPPLIED', 'KYC', kyc.customId || kyc._id.toString(), {
+        userId: uid,
+        note,
+        resubmissionCount: kyc.resubmissionCount,
+      }).catch(() => {});
+
+      await emitNotification(
+        { getDbStatus, models, readLocalDb, writeLocalDb },
+        {
+          idempotencyKey: `kyc_reapply_${kyc.customId || kyc._id}_${kyc.resubmissionCount}`,
+          type: 'KYC_RESUBMITTED',
+          title: `🔁 KYC पुनः आवेदन: ${kyc.name}`,
+          message: note ? `पार्टनर नोट: ${note}` : 'पार्टनर ने KYC दोबारा समीक्षा के लिए भेजा है।',
+          targetRole: 'ADMIN',
+          targetUserId: '',
+          targetPhone: '',
+        }
+      ).catch(() => {});
+
+      return res.json({
+        success: true,
+        message: 'आपका KYC आवेदन पुनः समीक्षा के लिए भेज दिया गया है।',
+        kyc: {
+          id: kyc.customId || kyc._id.toString(),
+          status: 'PENDING',
+          reviewerNotes: '',
+          previousReviewerNotes: kyc.previousReviewerNotes || '',
+          appliedDate: kyc.appliedDate || todayLabel,
+          reviewedAt: kyc.reviewedAt ? new Date(kyc.reviewedAt).toISOString() : '',
+          resubmitNote: kyc.resubmitNote || '',
+          resubmittedAt: now.toISOString(),
+          resubmissionCount: Number(kyc.resubmissionCount) || 1,
+        },
+      });
+    }
+
+    const localData = readLocalDb();
+    if (!Array.isArray(localData.kycApplications)) localData.kycApplications = [];
+    const userRec = (localData.users || []).find((u) => String(u.id || u._id || '') === uid);
+    if (!userRec) return res.status(404).json({ error: 'Partner account not found.' });
+    if (userRec.kycVerified === true) {
+      return res.status(400).json({ error: 'आपकी KYC पहले से स्वीकृत है।' });
+    }
+    const contractor = (localData.contractors || []).find((c) => String(c.userId || '') === uid);
+    const supplier = (localData.suppliers || []).find((s) => String(s.userId || '') === uid);
+    let kyc = localData.kycApplications.find((k) => String(k.userId || '') === uid);
+    if (kyc && kyc.status === 'APPROVED') {
+      return res.status(400).json({ error: 'आपकी KYC पहले से स्वीकृत है।' });
+    }
+    const isSuspended =
+      (contractor && contractor.moderationStatus === 'SUSPENDED' && !contractor.verified) ||
+      (supplier && supplier.moderationStatus === 'SUSPENDED' && !supplier.verified);
+    if (kyc && kyc.status === 'PENDING' && !isSuspended) {
+      return res.status(409).json({ error: 'आपका KYC आवेदन पहले से समीक्षा में है।' });
+    }
+    if (kyc) {
+      kyc.previousReviewerNotes = kyc.reviewerNotes || kyc.previousReviewerNotes || '';
+      kyc.reviewerNotes = '';
+      kyc.status = 'PENDING';
+      kyc.appliedDate = todayLabel;
+      kyc.resubmitNote = note;
+      kyc.resubmittedAt = now.toISOString();
+      kyc.resubmissionCount = (Number(kyc.resubmissionCount) || 0) + 1;
+    } else {
+      kyc = {
+        id: `kyc_${userRec.setuId || Date.now()}`,
+        customId: `kyc_${userRec.setuId || Date.now()}`,
+        userId: uid,
+        name: userRec.name || contractor?.name || supplier?.ownerName || 'SETU Partner',
+        role: userRec.role === 'VENDOR' ? 'VENDOR' : 'CONTRACTOR',
+        partnerTier: userRec.partnerTier || contractor?.partnerTier || (userRec.role === 'VENDOR' ? 'SUPPLIER' : 'SKILLED_WORKER'),
+        tradeOrShop: userRec.tradeOrShop || contractor?.specialtyHindi || supplier?.shopName || 'पंजीकृत भागीदार',
+        phone: userRec.phone || '',
+        docNumber: userRec.setuId || `REAPPLY-${Date.now().toString().slice(-6)}`,
+        status: 'PENDING',
+        appliedDate: todayLabel,
+        resubmitNote: note,
+        resubmittedAt: now.toISOString(),
+        resubmissionCount: 1,
+      };
+      localData.kycApplications.unshift(kyc);
+    }
+    if (contractor) {
+      contractor.moderationStatus = 'PENDING';
+      contractor.verified = false;
+    }
+    if (supplier) {
+      supplier.moderationStatus = 'PENDING';
+      supplier.verified = false;
+    }
+    writeLocalDb(localData);
+    await recordAdminAuditFn(req.user, 'KYC_REAPPLIED', 'KYC', kyc.customId || kyc.id, {
+      userId: uid,
+      note,
+      resubmissionCount: kyc.resubmissionCount,
+    }).catch(() => {});
+    return res.json({
+      success: true,
+      message: 'आपका KYC आवेदन पुनः समीक्षा के लिए भेज दिया गया है।',
+      kyc: {
+        id: kyc.customId || kyc.id,
+        status: 'PENDING',
+        reviewerNotes: '',
+        previousReviewerNotes: kyc.previousReviewerNotes || '',
+        appliedDate: kyc.appliedDate,
+        reviewedAt: kyc.reviewedAt || '',
+        resubmitNote: kyc.resubmitNote || '',
+        resubmittedAt: kyc.resubmittedAt,
+        resubmissionCount: Number(kyc.resubmissionCount) || 1,
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // 19. Admin KYC Action (Approve / Reject — MongoDB + Local DB + Supplier Verification + Reviewer Notes + Audit)
 let recordAdminAuditFn = async () => {};
 app.post('/api/admin/kyc/action', requireAuth, requireRole('ADMIN'), async (req, res) => {
@@ -9109,6 +9359,7 @@ registerAssessorRoutes(app, {
       ? recordAdminAuditFn(actor, action, targetType, targetId, details)
       : Promise.resolve(),
   feePolicy: SETU_FEE_POLICY,
+  lookupPartnerKyc: lookupPartnerKycForUser,
 });
 
 registerAdminExtraRoutes(app, {

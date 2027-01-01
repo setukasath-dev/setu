@@ -44,6 +44,8 @@ interface AssessorProfileTabProps {
   language: Language;
   isDark: boolean;
   initialSubTab?: ProfileSubTab;
+  avatarBroken?: boolean;
+  onAvatarError?: () => void;
   onProfileUpdated: (next: AssessorOwnerProfile) => void;
 }
 
@@ -67,6 +69,8 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
   language,
   isDark,
   initialSubTab = 'OVERVIEW',
+  avatarBroken: parentAvatarBroken,
+  onAvatarError,
   onProfileUpdated,
 }) => {
   const P = useMemo(() => getAssessorPalette(isDark), [isDark]);
@@ -78,7 +82,10 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
   const [subTab, setSubTab] = useState<ProfileSubTab>(initialSubTab);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [avatarBroken, setAvatarBroken] = useState(false);
+  const [localAvatarBroken, setLocalAvatarBroken] = useState(false);
+  const [reapplyNote, setReapplyNote] = useState('');
+  const [reapplying, setReapplying] = useState(false);
+  const avatarBroken = Boolean(parentAvatarBroken || localAvatarBroken);
 
   // Basic Info
   const [fullName, setFullName] = useState(displayAssessorName(profile.name));
@@ -188,7 +195,7 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
       const nextUrl = up.fullUrl || up.url;
       const res = await ApiService.updateAssessorProfile({ avatar: nextUrl });
       if (res?.success && res.profile) {
-        setAvatarBroken(false);
+        setLocalAvatarBroken(false);
         onProfileUpdated(res.profile);
         showAppToast(t('फोटो अपडेट हुई', 'Profile photo updated', 'Photo updated'), '', 'success');
       } else {
@@ -399,6 +406,34 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
     }
   };
 
+  const handleReapplyKyc = async () => {
+    setReapplying(true);
+    try {
+      const res = await ApiService.reapplyPartnerKyc(reapplyNote.trim());
+      if (res?.success) {
+        setReapplyNote('');
+        onProfileUpdated({
+          ...profile,
+          moderationStatus: 'PENDING',
+          kycStatus: 'PENDING',
+          kycReviewerNotes: '',
+          kycResubmitNote: res.kyc?.resubmitNote || reapplyNote.trim(),
+          kycResubmittedAt: res.kyc?.resubmittedAt || new Date().toISOString(),
+          kycResubmissionCount: Number(res.kyc?.resubmissionCount) || (Number(profile.kycResubmissionCount) || 0) + 1,
+        });
+        showAppToast(
+          t('KYC पुनः जमा हुआ', 'KYC Re-applied', 'KYC Dobara Submit Hua'),
+          t('एडमिन समीक्षा के लिए भेज दिया गया है।', 'Sent back for Admin review.', 'Admin review ke liye bhej diya gaya hai.'),
+          'success'
+        );
+      } else {
+        showAppAlert(t('त्रुटि', 'Error', 'Error'), res?.error || 'Could not re-apply for KYC.');
+      }
+    } finally {
+      setReapplying(false);
+    }
+  };
+
   const toggleSector = (sec: string) => setSectors((prev) => (prev.includes(sec) ? prev.filter((x) => x !== sec) : [...prev, sec]));
   const toggleWorkMode = (m: string) => setWorkModes((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]));
 
@@ -432,7 +467,14 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <TouchableOpacity onPress={() => void handleUploadAvatar()} disabled={uploading} activeOpacity={0.85} style={s.avatarWrap}>
             {profile.avatar && !avatarBroken ? (
-              <Image source={{ uri: profile.avatar }} style={s.avatarImg} onError={() => setAvatarBroken(true)} />
+              <Image
+                source={{ uri: profile.avatar }}
+                style={s.avatarImg}
+                onError={() => {
+                  setLocalAvatarBroken(true);
+                  onAvatarError?.();
+                }}
+              />
             ) : (
               <View style={s.avatarFallback}>
                 <Text style={s.avatarLetter}>{(displayAssessorName(profile.name) || 'A').charAt(0).toUpperCase()}</Text>
@@ -452,11 +494,16 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
               {t('कार्य दायरा', 'Work Area', 'Work Area')}: {workModeLabel(profile.preferredWorkScope, isHi)}
             </Text>
           </View>
-          <View style={[s.badge, { backgroundColor: profile.verified ? P.successBg : P.warningBg }]}>
-            <Text style={[s.badgeText, { color: profile.verified ? P.success : P.warning }]}>
-              {profile.verified ? t('सत्यापित', 'Verified', 'Verified') : t('लंबित', 'Pending', 'Pending')}
-            </Text>
-          </View>
+          {(() => {
+            const isRejected = !profile.verified && profile.kycStatus === 'REJECTED';
+            return (
+              <View style={[s.badge, { backgroundColor: profile.verified ? P.successBg : isRejected ? P.dangerBg : P.warningBg }]}>
+                <Text style={[s.badgeText, { color: profile.verified ? P.success : isRejected ? P.danger : P.warning }]}>
+                  {profile.verified ? t('सत्यापित', 'Verified', 'Verified') : isRejected ? t('अस्वीकृत', 'Rejected', 'Rejected') : t('लंबित', 'Pending', 'Pending')}
+                </Text>
+              </View>
+            );
+          })()}
         </View>
 
         {/* Visual Progress + Clickable Missing Checklist */}
@@ -488,6 +535,23 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
           )}
         </View>
       </View>
+
+      {/* Compact Rejection Alert if viewing another sub-tab */}
+      {!profile.verified && profile.kycStatus === 'REJECTED' && subTab !== 'DOCUMENTS' && (
+        <TouchableOpacity
+          style={[s.card, { borderColor: P.danger, backgroundColor: P.dangerBg, flexDirection: 'row', alignItems: 'center', gap: 10 }]}
+          onPress={() => setSubTab('DOCUMENTS')}
+        >
+          <SetuIcon name="alert" size={18} color={P.danger} />
+          <View style={{ flex: 1 }}>
+            <Text style={[s.itemTitle, { color: P.danger }]}>{t('KYC अस्वीकृत — पुनः आवेदन करें', 'KYC Rejected — Re-apply Now', 'KYC Rejected — Dobara Apply Karein')}</Text>
+            {Boolean(profile.kycReviewerNotes) && (
+              <Text style={[s.itemSub, { color: P.danger }]} numberOfLines={2}>{t('कारण', 'Reason', 'Reason')}: {profile.kycReviewerNotes}</Text>
+            )}
+          </View>
+          <Text style={[s.linkText, { color: P.danger }]}>{t('खोलें →', 'Open →', 'Open →')}</Text>
+        </TouchableOpacity>
+      )}
 
       {/* Clean 3-Part Segmented Navigation */}
       <View style={s.segBar}>
@@ -802,6 +866,51 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
       {/* ================= TAB 3: DOCUMENTS & KYC ================= */}
       {subTab === 'DOCUMENTS' && (
         <>
+          {/* KYC Rejected -> Re-apply Card (or Re-submitted Notice) */}
+          {!profile.verified && profile.kycStatus === 'REJECTED' && (
+            <View style={[s.card, { borderColor: P.danger, backgroundColor: P.dangerBg }]}>
+              <View style={s.headLeft}>
+                <SetuIcon name="alert" size={18} color={P.danger} />
+                <Text style={[s.cardTitle, { color: P.danger }]}>{t('KYC आवेदन अस्वीकृत', 'KYC Application Rejected', 'KYC Reject Hua Hai')}</Text>
+              </View>
+              <Text style={[s.itemSub, { color: P.text }]}>
+                {profile.kycReviewerNotes
+                  ? `${t('कारण', 'Admin Reason', 'Reason')}: ${profile.kycReviewerNotes}`
+                  : t('कृपया अपनी प्रोफाइल व दस्तावेज़ सुधारें और नीचे से दोबारा आवेदन करें।', 'Please update any missing/incorrect details or documents below, then re-apply for review.', 'Apne documents/details fix karke neeche se dobara apply karein.')}
+              </Text>
+              <TextInput
+                style={[s.input, { backgroundColor: P.white }]}
+                value={reapplyNote}
+                onChangeText={setReapplyNote}
+                placeholder={t('आपने क्या सुधारा? (वैकल्पिक)', 'What did you fix? (optional note for Admin)', 'Kya fix kiya? (optional)')}
+                placeholderTextColor={P.textMuted}
+              />
+              <TouchableOpacity
+                style={[s.primaryBtn, { backgroundColor: P.danger }]}
+                onPress={() => void handleReapplyKyc()}
+                disabled={reapplying}
+              >
+                {reapplying ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={s.primaryBtnText}>{t('KYC के लिए पुनः आवेदन करें', 'Re-apply for KYC', 'Dobara KYC Apply Karein')}</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          )}
+          {!profile.verified && profile.kycStatus === 'PENDING' && Boolean(profile.kycResubmittedAt) && (
+            <View style={[s.privacyNote, { padding: 12, borderRadius: 12 }]}>
+              <SetuIcon name="clock" size={15} color={P.info} />
+              <Text style={s.privacyText}>
+                {t(
+                  `आपका KYC पुनः आवेदन (${new Date(profile.kycResubmittedAt!).toLocaleDateString('hi-IN')}) एडमिन समीक्षा में है।`,
+                  `KYC re-applied on ${new Date(profile.kycResubmittedAt!).toLocaleDateString('en-IN')} — under Admin review.`,
+                  `KYC dobara submit ho gaya (${new Date(profile.kycResubmittedAt!).toLocaleDateString('en-IN')}) — review chal raha hai.`
+                )}
+              </Text>
+            </View>
+          )}
+
           {/* Clean Non-Truncating Identity Card */}
           <View style={s.card}>
             <View style={s.cardHead}>
@@ -921,7 +1030,7 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
               </View>
               <View style={s.row2}>
                 <TextInput style={[s.input, { flex: 1, minWidth: 140 }]} value={docTitle} onChangeText={setDocTitle} placeholder={t('शीर्षक (वैकल्पिक)', 'Title (optional)', 'Title')} placeholderTextColor={P.textMuted} />
-                <TextInput style={[s.input, { width: 136 }]} value={docExpiry} onChangeText={setDocExpiry} placeholder="Expiry YYYY-MM-DD" placeholderTextColor={P.textMuted} />
+                <TextInput style={[s.input, { width: 124, minWidth: 112 }]} value={docExpiry} onChangeText={setDocExpiry} placeholder="YYYY-MM-DD" placeholderTextColor={P.textMuted} />
               </View>
               <TouchableOpacity style={s.primaryBtn} onPress={() => void handleUploadDoc()} disabled={uploading}>
                 {uploading ? (

@@ -19,7 +19,11 @@ const KycApplicationSchema = new mongoose.Schema({
   status: { type: String, enum: ['PENDING', 'APPROVED', 'REJECTED'], default: 'PENDING' },
   appliedDate: { type: String, default: () => new Date().toLocaleDateString('hi-IN') },
   reviewerNotes: { type: String, default: '' },
+  previousReviewerNotes: { type: String, default: '' },
   reviewedAt: { type: Date, default: null },
+  resubmitNote: { type: String, default: '' },
+  resubmittedAt: { type: Date, default: null },
+  resubmissionCount: { type: Number, default: 0 },
   fullProfileData: { type: mongoose.Schema.Types.Mixed, default: {} },
   createdAt: { type: Date, default: Date.now },
 });

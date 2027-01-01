@@ -169,7 +169,7 @@ function normalizeId(rec) {
   return { ...o, id: o.customId || o.id || (o._id ? o._id.toString() : '') };
 }
 
-function sanitizeAssessorOwnerProfile(c) {
+function sanitizeAssessorOwnerProfile(c, kycInfo = null) {
   if (!c) return null;
   const o = typeof c.toObject === 'function' ? c.toObject() : { ...c };
   return {
@@ -195,6 +195,12 @@ function sanitizeAssessorOwnerProfile(c) {
     available: o.available !== false,
     verified: Boolean(o.verified),
     moderationStatus: o.moderationStatus || (o.verified ? 'APPROVED' : 'PENDING'),
+    kycStatus: kycInfo?.status || (o.verified ? 'APPROVED' : o.moderationStatus === 'SUSPENDED' ? 'REJECTED' : 'PENDING'),
+    kycReviewerNotes: kycInfo?.reviewerNotes || '',
+    kycReviewedAt: kycInfo?.reviewedAt || '',
+    kycResubmittedAt: kycInfo?.resubmittedAt || '',
+    kycResubmitNote: kycInfo?.resubmitNote || '',
+    kycResubmissionCount: Number(kycInfo?.resubmissionCount) || 0,
     rating: Number(o.rating) || 0,
     reviewsCount: Number(o.reviewsCount) || 0,
     jobsCompleted: Number(o.jobsCompleted) || 0,
@@ -259,6 +265,7 @@ function registerAssessorRoutes(app, deps) {
     signPrivateFilePreviewUrl,
     recordAudit,
     feePolicy,
+    lookupPartnerKyc,
   } = deps;
 
   async function isFileRefOwnedByAnotherUser(fileRef, user, ownContractorId) {
@@ -359,7 +366,8 @@ function registerAssessorRoutes(app, deps) {
     try {
       const c = await findOwnContractor(req.user);
       if (!c) return res.status(404).json({ error: 'Assessor profile not found.' });
-      return res.json({ success: true, profile: sanitizeAssessorOwnerProfile(c) });
+      const kycInfo = typeof lookupPartnerKyc === 'function' ? await lookupPartnerKyc(req.user).catch(() => null) : null;
+      return res.json({ success: true, profile: sanitizeAssessorOwnerProfile(c, kycInfo) });
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }
@@ -566,7 +574,8 @@ function registerAssessorRoutes(app, deps) {
         writeLocalDb(localData);
       }
 
-      return res.json({ success: true, profile: sanitizeAssessorOwnerProfile(c), warnings: uploadWarnings });
+      const kycInfo = typeof lookupPartnerKyc === 'function' ? await lookupPartnerKyc(req.user).catch(() => null) : null;
+      return res.json({ success: true, profile: sanitizeAssessorOwnerProfile(c, kycInfo), warnings: uploadWarnings });
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }
@@ -603,7 +612,8 @@ function registerAssessorRoutes(app, deps) {
       if (typeof recordAudit === 'function') {
         await recordAudit(req.user, 'ASSESSOR_DOCUMENT_DELETED', 'DOCUMENT', req.params.docId, { docType: removed?.docType }).catch(() => {});
       }
-      return res.json({ success: true, profile: sanitizeAssessorOwnerProfile(c) });
+      const kycInfo = typeof lookupPartnerKyc === 'function' ? await lookupPartnerKyc(req.user).catch(() => null) : null;
+      return res.json({ success: true, profile: sanitizeAssessorOwnerProfile(c, kycInfo) });
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }
@@ -653,9 +663,10 @@ function registerAssessorRoutes(app, deps) {
       if (typeof recordAudit === 'function') {
         await recordAudit(req.user, 'ASSESSOR_DOCUMENT_REPLACED', 'DOCUMENT', doc.id, { docType: doc.docType }).catch(() => {});
       }
+      const kycInfo = typeof lookupPartnerKyc === 'function' ? await lookupPartnerKyc(req.user).catch(() => null) : null;
       return res.json({
         success: true,
-        profile: sanitizeAssessorOwnerProfile(c),
+        profile: sanitizeAssessorOwnerProfile(c, kycInfo),
         warnings: detectDocWarnings(doc.docType, doc.fileName, cleanExp),
       });
     } catch (err) {

@@ -69,6 +69,7 @@ function buildFallbackProfile(c: Contractor): AssessorOwnerProfile {
     available: c.available !== false,
     verified: Boolean(c.verified),
     moderationStatus: String((c as any).moderationStatus || (c.verified ? 'APPROVED' : 'PENDING')),
+    kycStatus: c.verified ? 'APPROVED' : String((c as any).moderationStatus || '').toUpperCase() === 'SUSPENDED' ? 'REJECTED' : 'PENDING',
     rating: Number(c.rating) || 0,
     reviewsCount: Number(c.reviewsCount) || 0,
     jobsCompleted: Number(c.jobsCompleted) || 0,
@@ -299,6 +300,8 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
           language={language}
           isDark={isDark}
           initialSubTab={profileSubTab}
+          avatarBroken={avatarBroken}
+          onAvatarError={() => setAvatarBroken(true)}
           onProfileUpdated={(next) => {
             if (next.avatar !== profile.avatar) setAvatarBroken(false);
             setProfile(next);
@@ -329,6 +332,33 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
               <Text style={s.retryText}>{t('पुनः प्रयास', 'Retry', 'Retry')}</Text>
             </TouchableOpacity>
           </View>
+        )}
+
+        {!profile.verified && profile.kycStatus === 'REJECTED' && (
+          <TouchableOpacity
+            style={s.errBanner}
+            onPress={() => {
+              setProfileSubTab('DOCUMENTS');
+              setTab('PROFILE');
+            }}
+          >
+            <SetuIcon name="alert" size={16} color={P.danger} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.errText}>
+                {t(
+                  'KYC अस्वीकृत — सुधार करके दोबारा आवेदन करें।',
+                  'KYC Rejected — update details & re-apply.',
+                  'KYC Rejected — fix karke dobara apply karein.'
+                )}
+              </Text>
+              {Boolean(profile.kycReviewerNotes) && (
+                <Text style={[s.errText, { fontWeight: '600', opacity: 0.9, marginTop: 2 }]} numberOfLines={2}>
+                  {t('कारण', 'Reason', 'Reason')}: {profile.kycReviewerNotes}
+                </Text>
+              )}
+            </View>
+            <Text style={s.retryText}>{t('पुनः आवेदन →', 'Re-apply →', 'Re-apply →')}</Text>
+          </TouchableOpacity>
         )}
 
         {pendingDocsCount > 0 && (
@@ -375,12 +405,23 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
                 </View>
               </View>
               <View style={s.badgeRow}>
-                <View style={[s.statusPill, { backgroundColor: profile.verified ? P.successBg : P.warningBg }]}>
-                  <SetuIcon name={profile.verified ? 'shield-check' : 'clock'} size={12} color={profile.verified ? P.success : P.warning} />
-                  <Text style={[s.statusPillText, { color: profile.verified ? P.success : P.warning }]}>
-                    {profile.verified ? t('सत्यापित', 'Verified', 'Verified') : t('सत्यापन लंबित', 'Pending Review', 'Pending')}
-                  </Text>
-                </View>
+                {(() => {
+                  const isRejected = !profile.verified && profile.kycStatus === 'REJECTED';
+                  const pillBg = profile.verified ? P.successBg : isRejected ? P.dangerBg : P.warningBg;
+                  const pillFg = profile.verified ? P.success : isRejected ? P.danger : P.warning;
+                  const pillIcon = profile.verified ? 'shield-check' : isRejected ? 'alert' : 'clock';
+                  const pillLabel = profile.verified
+                    ? t('सत्यापित', 'Verified', 'Verified')
+                    : isRejected
+                    ? t('KYC अस्वीकृत', 'KYC Rejected', 'KYC Rejected')
+                    : t('सत्यापन लंबित', 'Pending Review', 'Pending');
+                  return (
+                    <View style={[s.statusPill, { backgroundColor: pillBg }]}>
+                      <SetuIcon name={pillIcon} size={12} color={pillFg} />
+                      <Text style={[s.statusPillText, { color: pillFg }]}>{pillLabel}</Text>
+                    </View>
+                  );
+                })()}
               </View>
             </View>
             <View style={s.availBox}>

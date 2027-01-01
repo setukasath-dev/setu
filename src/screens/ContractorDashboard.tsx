@@ -185,6 +185,9 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
   const [editUpi, setEditUpi] = useState((contractor as any).upiId || '');
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [isDetectingProGps, setIsDetectingProGps] = useState(false);
+  const [partnerKycInfo, setPartnerKycInfo] = useState<{ status: string; reviewerNotes: string; resubmittedAt: string } | null>(null);
+  const [kycReapplyNote, setKycReapplyNote] = useState('');
+  const [reapplyingKyc, setReapplyingKyc] = useState(false);
 
   // P3: Calendar, Quick ETA, Multi-Rate Matrix (28 units), Lead Inbox Tabs, Open Jobs Bids, OTP Completion, Chat
   const [leadTab, setLeadTab] = useState<'DIRECT' | 'OPEN_BIDS' | 'ACTIVE' | 'CLOSED'>('DIRECT');
@@ -219,6 +222,37 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
       if (res?.success && Array.isArray(res.data)) setOpenJobs(res.data);
     } finally {
       setLoadingOpenJobs(false);
+    }
+  };
+
+  useEffect(() => {
+    let alive = true;
+    if (!contractor.verified && ApiService.getAuthToken()) {
+      ApiService.getPartnerKycStatus().then((r) => {
+        if (alive && r?.success && r.kyc) setPartnerKycInfo(r.kyc);
+      }).catch(() => {});
+    }
+    return () => { alive = false; };
+  }, [contractor?.id, contractor?.verified]);
+
+  const handleContractorReapplyKyc = async () => {
+    setReapplyingKyc(true);
+    try {
+      const r = await ApiService.reapplyPartnerKyc(kycReapplyNote.trim());
+      if (r?.success && r.kyc) {
+        setKycReapplyNote('');
+        setPartnerKycInfo(r.kyc);
+        onUpdateContractorProfile({ moderationStatus: 'PENDING' } as any);
+        showAppToast(
+          tr('KYC पुनः जमा हुआ', 'KYC Re-applied', 'KYC Dobara Submit Hua'),
+          tr('एडमिन समीक्षा के लिए भेज दिया गया है।', 'Sent back for Admin review.', 'Admin review ke liye bhej diya gaya hai.'),
+          'success'
+        );
+      } else {
+        showAppAlert(tr('त्रुटि', 'Error', 'Error'), r?.error || 'Could not re-apply for KYC.');
+      }
+    } finally {
+      setReapplyingKyc(false);
     }
   };
 
@@ -709,28 +743,75 @@ export const ContractorDashboard: React.FC<ContractorDashboardProps> = ({
     >
       <View style={shellStyle}>
       {/* Strict Admin Approval Status Banner */}
-      {(!contractor.verified || modStatus !== 'APPROVED') && (
-        <View
-          style={{
-            backgroundColor: modStatus === 'SUSPENDED' ? '#FEF2F2' : '#FFFBEB',
-            borderWidth: 1.5,
-            borderColor: modStatus === 'SUSPENDED' ? '#FCA5A5' : '#FCD34D',
-            borderRadius: 14,
-            padding: 13,
-            marginBottom: 12,
-            gap: 4,
-          }}
-        >
-          <Text style={{ fontSize: 13, fontWeight: '900', color: modStatus === 'SUSPENDED' ? '#991B1B' : '#92400E' }}>
-            {modStatus === 'SUSPENDED'
-              ? tr('⚠️ प्रोफाइल रोकी गई', '⚠️ Profile Paused', '⚠️ Profile Paused')
-              : tr('⏳ KYC लंबित', '⏳ KYC Pending', '⏳ KYC Pending')}
-          </Text>
-          <Text style={{ fontSize: 12, color: modStatus === 'SUSPENDED' ? '#7F1D1D' : '#78350F' }}>
-            {tr('स्वीकृति के बाद प्रोफाइल लाइव होगी', 'Hidden until approved', 'Approval ke baad live')}
-          </Text>
-        </View>
-      )}
+      {(!contractor.verified || modStatus !== 'APPROVED') && (() => {
+        const isKycRejected = partnerKycInfo?.status === 'REJECTED' || modStatus === 'SUSPENDED';
+        const isReapplied = partnerKycInfo?.status === 'PENDING' && Boolean(partnerKycInfo?.resubmittedAt);
+        return (
+          <View
+            style={{
+              backgroundColor: isKycRejected ? '#FEF2F2' : '#FFFBEB',
+              borderWidth: 1.5,
+              borderColor: isKycRejected ? '#FCA5A5' : '#FCD34D',
+              borderRadius: 14,
+              padding: 13,
+              marginBottom: 12,
+              gap: 6,
+            }}
+          >
+            <Text style={{ fontSize: 13, fontWeight: '900', color: isKycRejected ? '#991B1B' : '#92400E' }}>
+              {isKycRejected
+                ? tr('✗ KYC अस्वीकृत — दोबारा आवेदन करें', '✗ KYC Rejected — Re-apply Now', '✗ KYC Rejected — Dobara Apply Karein')
+                : isReapplied
+                ? tr('⏳ KYC पुनः आवेदन समीक्षा में', '⏳ KYC Re-applied — Under Review', '⏳ KYC Dobara Review Mein Hai')
+                : tr('⏳ KYC लंबित', '⏳ KYC Pending', '⏳ KYC Pending')}
+            </Text>
+            <Text style={{ fontSize: 12, color: isKycRejected ? '#7F1D1D' : '#78350F' }}>
+              {isKycRejected && partnerKycInfo?.reviewerNotes
+                ? `${tr('कारण', 'Reason', 'Reason')}: ${partnerKycInfo.reviewerNotes}`
+                : tr('स्वीकृति के बाद प्रोफाइल लाइव होगी', 'Hidden until approved', 'Approval ke baad live')}
+            </Text>
+            {isKycRejected && (
+              <View style={{ gap: 6, marginTop: 2 }}>
+                <TextInput
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    borderWidth: 1,
+                    borderColor: '#FCA5A5',
+                    borderRadius: 9,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    fontSize: 12,
+                    color: '#0F172A',
+                  }}
+                  value={kycReapplyNote}
+                  onChangeText={setKycReapplyNote}
+                  placeholder={tr('आपने क्या सुधारा? (वैकल्पिक)', 'What did you fix? (optional)', 'Kya fix kiya? (optional)')}
+                  placeholderTextColor="#94A3B8"
+                />
+                <TouchableOpacity
+                  style={{
+                    backgroundColor: '#B91C1C',
+                    borderRadius: 9,
+                    paddingVertical: 9,
+                    alignItems: 'center',
+                    opacity: reapplyingKyc ? 0.65 : 1,
+                  }}
+                  disabled={reapplyingKyc}
+                  onPress={() => void handleContractorReapplyKyc()}
+                >
+                  {reapplyingKyc ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : (
+                    <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>
+                      {tr('KYC के लिए पुनः आवेदन करें', 'Re-apply for KYC', 'Dobara KYC Apply Karein')}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        );
+      })()}
 
       {/* Role-Specific Hub Banner (Compact) */}
       {(() => {

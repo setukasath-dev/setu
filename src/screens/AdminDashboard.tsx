@@ -44,6 +44,10 @@ interface KycApplication {
   docNumber: string;
   docFilePath?: string;
   reviewerNotes?: string;
+  previousReviewerNotes?: string;
+  resubmitNote?: string;
+  resubmittedAt?: string;
+  resubmissionCount?: number;
   appliedDate: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   fullProfileData?: Record<string, any>;
@@ -265,6 +269,10 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
         docNumber: k.docNumber || 'पहचान पत्र विचाराधीन',
         docFilePath: k.docFilePath || '',
         reviewerNotes: k.reviewerNotes || '',
+        previousReviewerNotes: k.previousReviewerNotes || '',
+        resubmitNote: k.resubmitNote || '',
+        resubmittedAt: k.resubmittedAt || '',
+        resubmissionCount: Number(k.resubmissionCount) || 0,
         appliedDate: k.createdAt ? new Date(k.createdAt).toLocaleDateString('hi-IN') : (k.appliedDate || 'आज'),
         status: k.status || 'PENDING',
         fullProfileData: k.fullProfileData || {},
@@ -545,13 +553,14 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
     if (kycActionLock[item.id]) return;
     setKycActionLock((p) => ({ ...p, [item.id]: true }));
     try {
-      const res = await ApiService.actionKyc(item.id, 'REJECTED', item.rawPhone, kycNotesMap[item.id] || '');
+      const rejectReason = kycNotesMap[item.id] || '';
+      const res = await ApiService.actionKyc(item.id, 'REJECTED', item.rawPhone, rejectReason);
       if (!res || !res.success) {
         showAppAlert('KYC Error', res?.error || 'Could not reject KYC application.');
         return;
       }
-      setKycList((prev) => prev.map((k) => (k.id === item.id ? { ...k, status: 'REJECTED' } : k)));
-      setInspectedKyc((prev) => (prev && prev.id === item.id ? { ...prev, status: 'REJECTED' } : prev));
+      setKycList((prev) => prev.map((k) => (k.id === item.id ? { ...k, status: 'REJECTED', reviewerNotes: rejectReason } : k)));
+      setInspectedKyc((prev) => (prev && prev.id === item.id ? { ...prev, status: 'REJECTED', reviewerNotes: rejectReason } : prev));
       void loadSystemControl();
       showAppAlert(
         pickLang(language, 'KYC अस्वीकृत', 'KYC Rejected', 'KYC Rejected'),
@@ -2228,12 +2237,34 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
                   <View style={{ backgroundColor: '#E2E8F0', paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 4 }}>
                     <Text style={{ fontSize: 12, fontWeight: '900', color: '#0F172A' }}>{resolvedRoleTag}</Text>
                   </View>
+                  {Number(item.resubmissionCount) > 0 && (
+                    <View style={{ backgroundColor: '#DBEAFE', paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 4 }}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#1D4ED8' }}>
+                        {pickLang(language, `पुनः आवेदन ×${item.resubmissionCount}`, `Re-applied ×${item.resubmissionCount}`, `Re-applied ×${item.resubmissionCount}`)}
+                      </Text>
+                    </View>
+                  )}
                 </View>
                 <Text style={styles.kycTrade}>{item.tradeOrShop}</Text>
                 <Text style={styles.kycDoc}>📞 {item.phone} • {item.docNumber}</Text>
                 <Text style={styles.kycDate}>
                   📍 {[fp.locality, fp.city, fp.pinCode].filter(Boolean).join(', ') || 'शहर दर्ज'} • आवेदन: {item.appliedDate}
                 </Text>
+                {Boolean(item.resubmitNote) && (
+                  <Text style={{ fontSize: 12, color: '#1D4ED8', fontWeight: '700', marginTop: 3 }}>
+                    📝 {pickLang(language, 'सुधार नोट', 'Re-apply note', 'Note')}: {item.resubmitNote}
+                  </Text>
+                )}
+                {item.status === 'PENDING' && Boolean(item.previousReviewerNotes) && (
+                  <Text style={{ fontSize: 11.5, color: '#B45309', fontWeight: '600', marginTop: 2 }}>
+                    ↺ {pickLang(language, 'पिछला अस्वीकृति कारण', 'Prev reject reason', 'Prev reason')}: {item.previousReviewerNotes}
+                  </Text>
+                )}
+                {item.status === 'REJECTED' && Boolean(item.reviewerNotes) && (
+                  <Text style={{ fontSize: 11.5, color: '#B91C1C', fontWeight: '600', marginTop: 2 }}>
+                    ✗ {pickLang(language, 'कारण', 'Reason', 'Reason')}: {item.reviewerNotes}
+                  </Text>
+                )}
                 {multiServices.length > 0 && (
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
                     {multiServices.slice(0, 4).map((srv, idx) => (

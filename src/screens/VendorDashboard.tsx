@@ -150,6 +150,9 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [nearbyLeads, setNearbyLeads] = useState<any[]>([]);
   const [loadingLeads, setLoadingLeads] = useState(false);
+  const [vendorKycInfo, setVendorKycInfo] = useState<{ status: string; reviewerNotes: string; resubmittedAt: string } | null>(null);
+  const [vendorReapplyNote, setVendorReapplyNote] = useState('');
+  const [vendorReapplying, setVendorReapplying] = useState(false);
 
   const hydrateSupplierProfile = async () => {
     if (!ApiService.getAuthToken()) return;
@@ -216,10 +219,36 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
       void hydrateSupplierProfile();
       void loadSupplierLeads();
       void loadSupplierJobs();
+      if (ApiService.getAuthToken()) {
+        ApiService.getPartnerKycStatus().then((r) => {
+          if (r?.success && r.kyc) setVendorKycInfo(r.kyc);
+        }).catch(() => {});
+      }
     }, 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentVendorId, currentUser?.supplierId]);
+
+  const handleVendorReapplyKyc = async () => {
+    setVendorReapplying(true);
+    try {
+      const r = await ApiService.reapplyPartnerKyc(vendorReapplyNote.trim());
+      if (r?.success && r.kyc) {
+        setVendorReapplyNote('');
+        setVendorKycInfo(r.kyc);
+        setSupplierProfile((prev: any) => (prev ? { ...prev, moderationStatus: 'PENDING' } : prev));
+        showAppToast(
+          tr('KYC पुनः जमा हुआ', 'KYC Re-applied', 'KYC Dobara Submit Hua'),
+          tr('एडमिन समीक्षा के लिए भेज दिया गया है।', 'Sent back for Admin review.', 'Admin review ke liye bhej diya gaya hai.'),
+          'success'
+        );
+      } else {
+        showAppAlert(tr('त्रुटि', 'Error', 'Error'), r?.error || 'Could not re-apply for KYC.');
+      }
+    } finally {
+      setVendorReapplying(false);
+    }
+  };
 
   const loadVendorOrders = async () => {
     if (!ApiService.getAuthToken()) return;
@@ -513,29 +542,81 @@ ${(slice.items || []).map((it: any) => `<tr><td>${escapeHtml(it.name)}</td><td>$
       }
     >
       <View style={shellStyle}>
-      {currentUser && !isStoreVerified && (
-        <View
-          style={{
-            backgroundColor: '#FFFBEB',
-            borderWidth: 1.5,
-            borderColor: '#FCD34D',
-            borderRadius: 14,
-            padding: 13,
-            marginBottom: 12,
-          }}
-        >
-          <Text style={{ fontSize: 14, fontWeight: '900', color: '#92400E' }}>
-            ⏳ {tr('दुकान एडमिन सत्यापन प्रतीक्षित (Pending Admin Approval)', 'Store Pending Admin Approval', 'Dukaan Admin Approval Pending Hai')}
-          </Text>
-          <Text style={{ fontSize: 12, color: '#78350F', marginTop: 3 }}>
-            {tr(
-              'एडमिन अनुमोदन के बाद ही आपकी दुकान व सामान ग्राहकों को लाइव दिखेंगे। तब तक आप अपना स्टॉक जोड़ सकते हैं।',
-              'Your store and items stay hidden until Super Admin approves KYC. You can still add inventory now.',
-              'Admin approve karne ke baad hi aapka store live dikhega. Tab tak aap stock add kar sakte hain.'
+      {currentUser && !isStoreVerified && (() => {
+        const isSupRejected =
+          vendorKycInfo?.status === 'REJECTED' ||
+          String(supplierProfile?.moderationStatus || '').toUpperCase() === 'SUSPENDED';
+        const isSupReapplied = vendorKycInfo?.status === 'PENDING' && Boolean(vendorKycInfo?.resubmittedAt);
+        return (
+          <View
+            style={{
+              backgroundColor: isSupRejected ? '#FEF2F2' : '#FFFBEB',
+              borderWidth: 1.5,
+              borderColor: isSupRejected ? '#FCA5A5' : '#FCD34D',
+              borderRadius: 14,
+              padding: 13,
+              marginBottom: 12,
+              gap: 6,
+            }}
+          >
+            <Text style={{ fontSize: 14, fontWeight: '900', color: isSupRejected ? '#991B1B' : '#92400E' }}>
+              {isSupRejected
+                ? tr('✗ दुकान KYC अस्वीकृत — दोबारा आवेदन करें', '✗ Store KYC Rejected — Re-apply Now', '✗ Store KYC Rejected — Dobara Apply Karein')
+                : isSupReapplied
+                ? tr('⏳ KYC पुनः आवेदन समीक्षा में', '⏳ KYC Re-applied — Under Review', '⏳ KYC Dobara Review Mein Hai')
+                : `⏳ ${tr('दुकान एडमिन सत्यापन प्रतीक्षित (Pending Admin Approval)', 'Store Pending Admin Approval', 'Dukaan Admin Approval Pending Hai')}`}
+            </Text>
+            <Text style={{ fontSize: 12, color: isSupRejected ? '#7F1D1D' : '#78350F' }}>
+              {isSupRejected && vendorKycInfo?.reviewerNotes
+                ? `${tr('कारण', 'Reason', 'Reason')}: ${vendorKycInfo.reviewerNotes}`
+                : tr(
+                    'एडमिन अनुमोदन के बाद ही आपकी दुकान व सामान ग्राहकों को लाइव दिखेंगे। तब तक आप अपना स्टॉक जोड़ सकते हैं।',
+                    'Your store and items stay hidden until Super Admin approves KYC. You can still add inventory now.',
+                    'Admin approve karne ke baad hi aapka store live dikhega. Tab tak aap stock add kar sakte hain.'
+                  )}
+            </Text>
+            {isSupRejected && (
+              <View style={{ gap: 6, marginTop: 2 }}>
+                <TextInput
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    borderWidth: 1,
+                    borderColor: '#FCA5A5',
+                    borderRadius: 9,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    fontSize: 12,
+                    color: '#0F172A',
+                  }}
+                  value={vendorReapplyNote}
+                  onChangeText={setVendorReapplyNote}
+                  placeholder={tr('आपने क्या सुधारा? (वैकल्पिक)', 'What did you fix? (optional)', 'Kya fix kiya? (optional)')}
+                  placeholderTextColor="#94A3B8"
+                />
+                <TouchableOpacity
+                  style={{
+                    backgroundColor: '#B91C1C',
+                    borderRadius: 9,
+                    paddingVertical: 9,
+                    alignItems: 'center',
+                    opacity: vendorReapplying ? 0.65 : 1,
+                  }}
+                  disabled={vendorReapplying}
+                  onPress={() => void handleVendorReapplyKyc()}
+                >
+                  {vendorReapplying ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : (
+                    <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>
+                      {tr('KYC के लिए पुनः आवेदन करें', 'Re-apply for KYC', 'Dobara KYC Apply Karein')}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
             )}
-          </Text>
-        </View>
-      )}
+          </View>
+        );
+      })()}
       {/* Shop Profile Banner */}
       <View style={[styles.shopCard, { backgroundColor: themeColors.surface, borderColor: themeColors.cardBorder }]}>
         <View style={styles.shopTopRow}>
