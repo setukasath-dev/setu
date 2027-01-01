@@ -1453,53 +1453,81 @@ function AppContent() {
       {currentRole !== 'CUSTOMER' ? (
         <View style={[styles.partnerTopBanner, { backgroundColor: themeColors.headerBg, borderBottomWidth: 1, borderBottomColor: themeColors.headerBorder }]}>
           <View style={[styles.partnerTopBannerInner, shellStyle]}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0 }}>
               {(() => {
                 const isTurnkeyActive = Boolean(
                   ownContractorProfile?.partnerTier === 'TURNKEY_CONTRACTOR' ||
                     currentUser?.partnerTier === 'TURNKEY_CONTRACTOR' ||
                     ownContractorProfile?.category === 'turnkey_builder'
                 );
-                const badgeBg =
+                const roleAccent =
                   currentRole === 'ADMIN'
-                    ? '#DC2626'
+                    ? '#EF4444'
                     : currentRole === 'VENDOR'
-                    ? '#0F766E'
+                    ? '#14B8A6'
                     : isTurnkeyActive
-                    ? '#4338CA'
-                    : '#EA580C';
+                    ? '#818CF8'
+                    : '#F97316';
+                const roleTint =
+                  currentRole === 'ADMIN'
+                    ? 'rgba(239,68,68,0.14)'
+                    : currentRole === 'VENDOR'
+                    ? 'rgba(20,184,166,0.14)'
+                    : isTurnkeyActive
+                    ? 'rgba(99,102,241,0.16)'
+                    : 'rgba(249,115,22,0.14)';
+                const roleIcon =
+                  currentRole === 'ADMIN'
+                    ? 'shield-check'
+                    : currentRole === 'VENDOR'
+                    ? 'store'
+                    : isTurnkeyActive
+                    ? 'hammer'
+                    : 'briefcase';
+                const roleLabel =
+                  currentRole === 'CONTRACTOR'
+                    ? isTurnkeyActive
+                      ? pickLang(language, 'टर्नकी', 'Turnkey', 'Turnkey')
+                      : pickLang(language, 'विशेषज्ञ', 'Specialist', 'Specialist')
+                    : currentRole === 'VENDOR'
+                    ? pickLang(language, 'सप्लायर', 'Supplier', 'Supplier')
+                    : pickLang(language, 'एडमिन', 'Admin', 'Admin');
                 return (
-                  <View style={[styles.partnerRoleTag, { backgroundColor: badgeBg }]}>
-                    <Text style={styles.partnerRoleTagText}>
-                      {currentRole === 'CONTRACTOR'
-                        ? isTurnkeyActive
-                          ? pickLang(language, '🏢 टर्नकी कंपनी पोर्टल', '🏢 Turnkey Company Portal', '🏢 Turnkey Portal')
-                          : pickLang(language, '💼 विशेषज्ञ पोर्टल', '💼 Specialist Portal', '💼 Specialist Portal')
-                        : currentRole === 'VENDOR'
-                        ? pickLang(language, '🏪 सप्लायर स्टोर पोर्टल', '🏪 Supplier Store Portal', '🏪 Supplier Portal')
-                        : pickLang(language, '🛡️ सुपर एडमिन डैशबोर्ड', '🛡️ Super Admin Dashboard', '🛡️ Super Admin Hub')}
+                  <View
+                    style={[
+                      styles.partnerRoleTag,
+                      {
+                        backgroundColor: roleTint,
+                        borderWidth: 1,
+                        borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.06)',
+                      },
+                    ]}
+                  >
+                    <SetuIcon name={roleIcon} size={13} color={roleAccent} />
+                    <Text style={[styles.partnerRoleTagText, { color: isDark ? '#F8FAFC' : '#0F172A' }]} numberOfLines={1}>
+                      {roleLabel}
                     </Text>
                   </View>
                 );
               })()}
               {currentUser?.name && !isCompactPhone && (
-                <Text style={{ fontSize: 12, fontWeight: '800', color: themeColors.text }} numberOfLines={1}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: themeColors.textSecondary, flexShrink: 1 }} numberOfLines={1}>
                   {currentUser.name}
                 </Text>
               )}
             </View>
 
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 }}>
               <View
                 style={{
                   flexDirection: 'row',
                   alignItems: 'center',
-                  borderRadius: 10,
+                  borderRadius: 9,
                   borderWidth: 1,
                   borderColor: themeColors.cardBorder,
-                  backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F1F5F9',
                   padding: 2,
-                  gap: 2,
+                  gap: 1,
                 }}
               >
                 {([
@@ -1514,13 +1542,13 @@ function AppContent() {
                       onPress={() => handleSetLanguage(opt.id)}
                       activeOpacity={0.85}
                       style={{
-                        paddingHorizontal: 6,
+                        paddingHorizontal: isCompactPhone ? 5 : 7,
                         paddingVertical: 4,
-                        borderRadius: 8,
+                        borderRadius: 7,
                         backgroundColor: active ? '#EA580C' : 'transparent',
                       }}
                     >
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: active ? '#FFFFFF' : themeColors.textSecondary }}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: active ? '#FFFFFF' : themeColors.textSecondary }}>
                         {opt.label}
                       </Text>
                     </TouchableOpacity>
@@ -1529,16 +1557,15 @@ function AppContent() {
               </View>
 
               <TouchableOpacity
-                style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: themeColors.cardBorder,
-                  backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
+                accessibilityRole="button"
+                accessibilityLabel="Toggle theme"
+                style={[
+                  styles.partnerIconBtn,
+                  {
+                    borderColor: themeColors.cardBorder,
+                    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+                  },
+                ]}
                 onPress={toggleTheme}
                 activeOpacity={0.82}
               >
@@ -1546,17 +1573,16 @@ function AppContent() {
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={{
-                  position: 'relative',
-                  width: 34,
-                  height: 34,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: themeColors.cardBorder,
-                  backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
+                accessibilityRole="button"
+                accessibilityLabel="Notifications"
+                style={[
+                  styles.partnerIconBtn,
+                  {
+                    position: 'relative',
+                    borderColor: themeColors.cardBorder,
+                    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+                  },
+                ]}
                 onPress={() => {
                   void refreshNotifications();
                   setShowNotificationsModal(true);
@@ -1565,8 +1591,8 @@ function AppContent() {
               >
                 <SetuIcon name="bell" size={15} color={unreadNotifications > 0 ? '#EA580C' : themeColors.textSecondary} />
                 {unreadNotifications > 0 && (
-                  <View style={{ position: 'absolute', top: -4, right: -4, backgroundColor: '#EF4444', minWidth: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '900' }}>
+                  <View style={{ position: 'absolute', top: -3, right: -3, backgroundColor: '#EF4444', minWidth: 15, height: 15, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 }}>
+                    <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '900' }}>
                       {unreadNotifications > 9 ? '9+' : unreadNotifications}
                     </Text>
                   </View>
@@ -1574,21 +1600,26 @@ function AppContent() {
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={{
-                  backgroundColor: '#EF4444',
-                  paddingHorizontal: 10,
-                  paddingVertical: 7,
-                  borderRadius: 8,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
+                accessibilityRole="button"
+                accessibilityLabel={pickLang(language, 'लॉगआउट', 'Logout', 'Logout')}
+                style={[
+                  styles.partnerLogoutBtn,
+                  {
+                    paddingHorizontal: isCompactPhone ? 0 : 10,
+                    width: isCompactPhone ? 32 : undefined,
+                    backgroundColor: isDark ? 'rgba(239,68,68,0.14)' : '#FEF2F2',
+                    borderColor: isDark ? 'rgba(248,113,113,0.32)' : '#FECACA',
+                  },
+                ]}
                 onPress={handleLogout}
+                activeOpacity={0.82}
               >
-                <MaterialIcons name="logout" size={13} color="#FFFFFF" />
-                <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>
-                  {pickLang(language, 'लॉगआउट', 'Logout', 'Logout')}
-                </Text>
+                <MaterialIcons name="logout" size={14} color={isDark ? '#F87171' : '#DC2626'} />
+                {!isCompactPhone && (
+                  <Text style={{ color: isDark ? '#FCA5A5' : '#DC2626', fontSize: 12, fontWeight: '800' }}>
+                    {pickLang(language, 'लॉगआउट', 'Logout', 'Logout')}
+                  </Text>
+                )}
               </TouchableOpacity>
             </View>
           </View>
@@ -1656,7 +1687,7 @@ function AppContent() {
       >
         {/* 1. CUSTOMER EXPERIENCE (On Partner app, post-login clean 3-card Role Picker!) */}
         {currentRole === 'CUSTOMER' && appVariant === 'partner' && (
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20, paddingBottom: 92 }}>
             <View style={{ maxWidth: 440, width: '100%', backgroundColor: themeColors.surface, borderRadius: 22, borderWidth: 1, borderColor: themeColors.cardBorder, padding: 22, gap: 12 }}>
               <Text style={{ fontSize: 19, fontWeight: '900', color: themeColors.text, textAlign: 'center' }}>
                 {pickLang(language, 'अपना रोल चुनें', 'Choose your role', 'Apna role chunein')}
@@ -1676,7 +1707,7 @@ function AppContent() {
                   icon: 'hammer' as const,
                   accent: '#6D28D9',
                   title: pickLang(language, 'एजेंसी', 'Agency', 'Agency'),
-                  sub: pickLang(language, 'कंपनी • टीम • ठेकेदार', 'Company • Team • Contractor', 'Company • Team • Contractor'),
+                  sub: pickLang(language, 'कंपनी • ठेकेदार', 'Company • Contractor', 'Company • Contractor'),
                 },
                 {
                   type: 'VENDOR' as const,
@@ -1709,9 +1740,9 @@ function AppContent() {
                   <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: card.accent, alignItems: 'center', justifyContent: 'center' }}>
                     <SetuIcon name={card.icon} size={20} color="#FFFFFF" />
                   </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontSize: 16, fontWeight: '900', color: themeColors.text }}>{card.title}</Text>
-                    <Text style={{ fontSize: 12, color: themeColors.textMuted, marginTop: 2 }}>{card.sub}</Text>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ fontSize: 16, fontWeight: '900', color: themeColors.text }} numberOfLines={1}>{card.title}</Text>
+                    <Text style={{ fontSize: 12, color: themeColors.textMuted, marginTop: 2 }} numberOfLines={1}>{card.sub}</Text>
                   </View>
                   <SetuIcon name="arrow-right" size={18} color={card.accent} />
                 </TouchableOpacity>
@@ -1767,7 +1798,7 @@ function AppContent() {
             );
           if (!matchedPro) {
             return (
-              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20, paddingBottom: 92 }}>
                 <View style={{ maxWidth: 440, width: '100%', backgroundColor: themeColors.surface, borderRadius: 22, borderWidth: 1, borderColor: themeColors.cardBorder, padding: 22, gap: 12 }}>
                   <Text style={{ fontSize: 19, fontWeight: '900', color: themeColors.text, textAlign: 'center' }}>
                     {pickLang(language, 'अपना रोल चुनें', 'Choose your role', 'Apna role chunein')}
@@ -1787,7 +1818,7 @@ function AppContent() {
                       icon: 'hammer' as const,
                       accent: '#6D28D9',
                       title: pickLang(language, 'एजेंसी', 'Agency', 'Agency'),
-                      sub: pickLang(language, 'कंपनी • टीम • ठेकेदार', 'Company • Team • Contractor', 'Company • Team • Contractor'),
+                      sub: pickLang(language, 'कंपनी • ठेकेदार', 'Company • Contractor', 'Company • Contractor'),
                     },
                     {
                       type: 'VENDOR' as const,
@@ -1820,9 +1851,9 @@ function AppContent() {
                       <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: card.accent, alignItems: 'center', justifyContent: 'center' }}>
                         <SetuIcon name={card.icon} size={20} color="#FFFFFF" />
                       </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 16, fontWeight: '900', color: themeColors.text }}>{card.title}</Text>
-                        <Text style={{ fontSize: 12, color: themeColors.textMuted, marginTop: 2 }}>{card.sub}</Text>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={{ fontSize: 16, fontWeight: '900', color: themeColors.text }} numberOfLines={1}>{card.title}</Text>
+                        <Text style={{ fontSize: 12, color: themeColors.textMuted, marginTop: 2 }} numberOfLines={1}>{card.sub}</Text>
                       </View>
                       <SetuIcon name="arrow-right" size={18} color={card.accent} />
                     </TouchableOpacity>
@@ -2156,6 +2187,7 @@ export default function App() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    minHeight: Platform.OS === 'web' ? ('100dvh' as any) : undefined,
     backgroundColor: '#0F172A',
     paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 0,
   },
@@ -2165,15 +2197,33 @@ const styles = StyleSheet.create({
   },
   partnerTopBanner: {
     backgroundColor: '#0F172A',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
   },
   partnerTopBannerInner: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexWrap: 'nowrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+    minHeight: 34,
+  },
+  partnerIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  partnerLogoutBtn: {
+    height: 32,
+    borderRadius: 9,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
   },
   backToCustomerBtn: {
     flexDirection: 'row',
@@ -2186,14 +2236,16 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   partnerRoleTag: {
-    backgroundColor: COLORS.secondary,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9,
+    maxWidth: 140,
   },
   partnerRoleTagText: {
-    color: '#FFFFFF',
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '800',
   },
 });

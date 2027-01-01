@@ -229,12 +229,16 @@ function injectWebAnimationStyles() {
       background-size: 200% 100%;
       animation: setuShimmerSweep 1.35s ease-in-out infinite;
     }
-    body.setu-dark {
-      background-color: #0B1120;
+    body.setu-dark,
+    body.setu-dark #root,
+    html.setu-dark {
+      background-color: #0B1120 !important;
       color: #F1F5F9;
     }
-    body.setu-light {
-      background-color: #F4F6F9;
+    body.setu-light,
+    body.setu-light #root,
+    html.setu-light {
+      background-color: #F4F6F9 !important;
       color: #0F172A;
     }
     @media (prefers-reduced-motion: reduce) {
@@ -270,8 +274,18 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         window.localStorage.setItem(STORAGE_KEY, mode);
       }
       if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const cls = mode === 'dark' ? 'setu-dark' : 'setu-light';
+        const bgHex = mode === 'dark' ? '#0B1120' : '#F4F6F9';
+        document.documentElement.classList.remove('setu-light', 'setu-dark');
+        document.documentElement.classList.add(cls);
+        document.documentElement.style.backgroundColor = bgHex;
         document.body.classList.remove('setu-light', 'setu-dark');
-        document.body.classList.add(mode === 'dark' ? 'setu-dark' : 'setu-light');
+        document.body.classList.add(cls);
+        document.body.style.backgroundColor = bgHex;
+        const rootEl = document.getElementById('root');
+        if (rootEl) rootEl.style.backgroundColor = bgHex;
+        const metaTheme = document.querySelector('meta[name="theme-color"]');
+        if (metaTheme) metaTheme.setAttribute('content', bgHex);
       }
     } catch {}
   }, [mode]);
