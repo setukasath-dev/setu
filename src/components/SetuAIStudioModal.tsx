@@ -3456,6 +3456,8 @@ ${itemsText || '• साइट विज़िट पर तय किया �
                   ? pickLang(language, '+ से फोटो डालें या समस्या बताएं...', 'Attach photo via + or describe issue...', '+ se photo lagayein ya problem likhein...')
                   : aiEngineMode === 'CREATE_IMAGE'
                   ? pickLang(language, 'कैसा डिज़ाइन या रंग बनाना है लिखें...', 'Describe the visual design or color style...', 'Kaisa design banana hai likhein...')
+                  : actorRole === 'PARTNER' && String(currentUser?.category || '').toLowerCase() === 'audit_assessment'
+                  ? pickLang(language, 'SETU AI से पूछें — पात्रता, रिपोर्ट, KYC या TA/DA...', 'Ask SETU AI — eligibility, audit report, KYC or TA/DA...', 'SETU AI se poochein — eligibility, report, KYC ya TA/DA...')
                   : pickLang(language, 'SETU AI से पूछें — काम, रेट, फोटो या 3D...', 'Ask SETU AI — repair, cost, photo or 3D...', 'SETU AI se poochein — kaam, rate, photo ya 3D...')
               }
               placeholderTextColor="#94A3B8"

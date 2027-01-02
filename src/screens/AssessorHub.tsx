@@ -644,7 +644,7 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
       )}
 
       <ScrollView
-        style={{ flex: 1 }}
+        style={[{ flex: 1 }, isDesktop && Platform.OS === 'web' && ({ marginLeft: 232 } as any)]}
         contentContainerStyle={[s.content, !isDesktop && { paddingBottom: 84 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void loadAll(true)} tintColor={P.indigo} />}
@@ -699,10 +699,11 @@ function makeStyles(P: AssessorPalette) {
       borderRightColor: P.border,
       ...(Platform.OS === 'web'
         ? ({
-            position: 'sticky',
-            top: 52,
-            height: 'calc(100dvh - 52px)',
-            alignSelf: 'flex-start',
+            position: 'fixed',
+            top: 54,
+            left: 0,
+            bottom: 0,
+            zIndex: 30,
             overflowY: 'auto',
           } as any)
         : {}),

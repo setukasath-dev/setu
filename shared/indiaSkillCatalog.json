@@ -1468,7 +1468,7 @@
     {
       "id": "energy",
       "number": 16,
-      "nameEn": "Energy, utilities & environment",
+      "nameEn": "Energy, Utilities & Environment",
       "nameHi": "ऊर्जा, यूटिलिटी और पर्यावरण",
       "icon": "solar-power",
       "color": "#0F766E",
@@ -1556,7 +1556,7 @@
     {
       "id": "warehouse",
       "number": 17,
-      "nameEn": "Warehousing, delivery & equipment",
+      "nameEn": "Warehousing, Delivery & Equipment",
       "nameHi": "वेयरहाउस, डिलीवरी और उपकरण",
       "icon": "warehouse",
       "color": "#0F766E",

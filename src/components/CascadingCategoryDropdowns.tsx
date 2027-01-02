@@ -59,6 +59,10 @@ export const CascadingCategoryDropdowns: React.FC<CascadingCategoryDropdownsProp
   }, [openDropdown]);
 
   const activeMain = useMemo(() => getMainCategoryById(selectedMainId, categories), [selectedMainId, categories]);
+  const activeMainSeq = useMemo(() => {
+    const i = categories.findIndex((c) => c.id === activeMain.id);
+    return i >= 0 ? i + 1 : 1;
+  }, [categories, activeMain.id]);
   const activeSub = useMemo(
     () => activeMain.subcategories.find((s) => s.id === selectedSubId) || activeMain.subcategories[0],
     [activeMain, selectedSubId]
@@ -89,7 +93,7 @@ export const CascadingCategoryDropdowns: React.FC<CascadingCategoryDropdownsProp
     <View style={styles.container}>
       {/* DROPDOWN 1: MAIN CATEGORY */}
       <Text style={[styles.fieldLabel, { color: themeColors.text }]}>
-        {pickLang(lang, '1. मुख्य श्रेणी (Main Category)', '1. Main Category', '1. Main Category')}
+        {pickLang(lang, 'मुख्य श्रेणी (Main Category)', 'Main Category', 'Main Category')}
         <Text style={[styles.reqStar, { color: themeColors.danger }]}> *</Text>
       </Text>
       <TouchableOpacity
@@ -105,7 +109,7 @@ export const CascadingCategoryDropdowns: React.FC<CascadingCategoryDropdownsProp
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.dropdownValuePrimary, { color: themeColors.text }]} numberOfLines={1}>
-            {activeMain.number}. {pickLang(lang, activeMain.nameHi, activeMain.nameEn, activeMain.nameEn)}
+            {activeMainSeq}. {pickLang(lang, activeMain.nameHi, activeMain.nameEn, activeMain.nameEn)}
           </Text>
           <Text style={[styles.dropdownValueSecondary, { color: themeColors.textMuted }]} numberOfLines={1}>
             {pickLang(lang, activeMain.nameEn, `${activeMain.subcategories.length} specialties`, `${activeMain.subcategories.length} specialties`)}
@@ -116,7 +120,7 @@ export const CascadingCategoryDropdowns: React.FC<CascadingCategoryDropdownsProp
 
       {/* DROPDOWN 2: SUBCATEGORY */}
       <Text style={[styles.fieldLabel, { marginTop: 10, color: themeColors.text }]}>
-        {pickLang(lang, '2. उप-श्रेणी (Subcategory)', '2. Specific Subcategory', '2. Specific Subcategory')}
+        {pickLang(lang, 'उप-श्रेणी (Subcategory)', 'Specific Subcategory', 'Specific Subcategory')}
         <Text style={[styles.reqStar, { color: themeColors.danger }]}> *</Text>
       </Text>
       <TouchableOpacity
@@ -170,7 +174,7 @@ export const CascadingCategoryDropdowns: React.FC<CascadingCategoryDropdownsProp
                         `Select Main Category (${categories.length})`,
                         `Main Category Chunein (${categories.length})`
                       )
-                    : `${activeMain.number}. ${pickLang(lang, activeMain.nameHi, activeMain.nameEn, activeMain.nameEn)}`}
+                    : `${activeMainSeq}. ${pickLang(lang, activeMain.nameHi, activeMain.nameEn, activeMain.nameEn)}`}
                 </Text>
                 <Text style={styles.modalSub}>
                   {openDropdown === 'MAIN'
@@ -210,6 +214,7 @@ export const CascadingCategoryDropdowns: React.FC<CascadingCategoryDropdownsProp
               {openDropdown === 'MAIN'
                 ? filteredMains.map((main) => {
                     const isSelected = main.id === activeMain.id;
+                    const seq = categories.findIndex((c) => c.id === main.id) + 1;
                     return (
                       <TouchableOpacity
                         key={main.id}
@@ -232,7 +237,7 @@ export const CascadingCategoryDropdowns: React.FC<CascadingCategoryDropdownsProp
                         </View>
                         <View style={{ flex: 1 }}>
                           <Text style={[styles.optionTitle, { color: isSelected ? themeColors.trustBlue : themeColors.text }]}>
-                            {main.number}. {pickLang(lang, main.nameHi, main.nameEn, main.nameEn)}
+                            {seq}. {pickLang(lang, main.nameHi, main.nameEn, main.nameEn)}
                           </Text>
                           <Text style={[styles.optionSub, { color: themeColors.textMuted }]}>
                             {pickLang(lang, main.nameEn, `${main.subcategories.length} options`, `${main.subcategories.length} options`)}
