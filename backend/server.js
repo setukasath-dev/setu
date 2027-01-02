@@ -325,7 +325,9 @@ app.use(async (req, res, next) => {
   }
   if (
     req.path === '/api/rates' ||
-    ((req.path.startsWith('/api/assessor/') || req.path.startsWith('/api/partner/kyc/')) &&
+    ((req.path.startsWith('/api/assessor/') ||
+      req.path.startsWith('/api/partner/kyc/') ||
+      (req.path.startsWith('/api/admin/') && req.path !== '/api/admin/login' && req.path !== '/api/admin/verify-passcode')) &&
       !req.headers['authorization'] &&
       !req.headers['x-auth-token'])
   ) {
@@ -8609,18 +8611,34 @@ app.delete('/api/admin/contractors/:id', requireAuth, requireRole('ADMIN'), asyn
     if (getDbStatus().isMongoConnected) {
       const deleted = await models.Contractor.findOneAndDelete(buildIdQuery(id));
       if (!deleted) return res.status(404).json({ error: 'कारीगर प्रोफ़ाइल नहीं मिली।' });
-      return res.json({ success: true, message: 'कारीगर प्रोफ़ाइल सफलतापूर्वक हटाई गई।', deletedId: deleted.customId || id });
+      const cid = deleted.customId || id;
+      const uid = deleted.userId ? String(deleted.userId) : '';
+      await Promise.all([
+        uid && mongoose.Types.ObjectId.isValid(uid)
+          ? models.User.updateOne({ _id: uid, contractorId: cid }, { $set: { contractorId: '' } }).catch(() => {})
+          : Promise.resolve(),
+        uid ? models.KycApplication.deleteMany({ userId: uid, role: 'CONTRACTOR' }).catch(() => {}) : Promise.resolve(),
+        recordAdminAuditFn(req.user, 'CONTRACTOR_DELETED', 'CONTRACTOR', cid, { userId: uid }).catch(() => {}),
+      ]);
+      return res.json({ success: true, message: 'पार्टनर प्रोफ़ाइल व संबद्ध KYC हटाई गई।', deletedId: cid });
     }
     const localData = readLocalDb();
-    const before = (localData.contractors || []).length;
+    const target = (localData.contractors || []).find((c) => c.id === id || c.customId === id);
+    if (!target) return res.status(404).json({ error: 'कारीगर प्रोफ़ाइल नहीं मिली।' });
+    const cid = target.customId || target.id || id;
+    const uid = target.userId ? String(target.userId) : '';
     localData.contractors = (localData.contractors || []).filter((c) => c.id !== id && c.customId !== id);
-    if (localData.contractors.length === before) {
-      return res.status(404).json({ error: 'कारीगर प्रोफ़ाइल नहीं मिली।' });
+    if (uid) {
+      localData.kycApplications = (localData.kycApplications || []).filter((k) => !(String(k.userId || '') === uid && k.role === 'CONTRACTOR'));
+      for (const u of localData.users || []) {
+        if (String(u.id || u._id || '') === uid && u.contractorId === cid) u.contractorId = '';
+      }
     }
     writeLocalDb(localData);
-    return res.json({ success: true, message: 'कारीगर प्रोफ़ाइल सफलतापूर्वक हटाई गई।', deletedId: id });
+    return res.json({ success: true, message: 'पार्टनर प्रोफ़ाइल व संबद्ध KYC हटाई गई।', deletedId: cid });
   } catch (err) {
-    res.status(500).json({ error: 'प्रोफ़ाइल हटाने में त्रुटि: ' + err.message });
+    console.error('[DeleteContractor]', err?.message);
+    res.status(500).json({ error: 'प्रोफ़ाइल हटाने में त्रुटि हुई।' });
   }
 });
 
@@ -8630,6 +8648,7 @@ app.delete('/api/admin/materials/:id', requireAuth, requireRole('ADMIN'), async 
     if (getDbStatus().isMongoConnected) {
       const deleted = await models.Material.findOneAndDelete(buildIdQuery(id));
       if (!deleted) return res.status(404).json({ error: 'मटेरियल आइटम नहीं मिला।' });
+      await recordAdminAuditFn(req.user, 'MATERIAL_DELETED', 'MATERIAL', deleted.customId || id, {}).catch(() => {});
       return res.json({ success: true, message: 'मटेरियल सफलतापूर्वक हटाया गया।', deletedId: deleted.customId || id });
     }
     const localData = readLocalDb();
@@ -8641,18 +8660,23 @@ app.delete('/api/admin/materials/:id', requireAuth, requireRole('ADMIN'), async 
     writeLocalDb(localData);
     return res.json({ success: true, message: 'मटेरियल सफलतापूर्वक हटाया गया।', deletedId: id });
   } catch (err) {
-    res.status(500).json({ error: 'मटेरियल हटाने में त्रुटि: ' + err.message });
+    console.error('[DeleteMaterial]', err?.message);
+    res.status(500).json({ error: 'मटेरियल हटाने में त्रुटि हुई।' });
   }
 });
 
 app.post('/api/admin/purge-data', requireAuth, requireRole('ADMIN'), async (req, res) => {
+  const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
+  if (isProd && process.env.ALLOW_DESTRUCTIVE_PURGE !== 'true') {
+    return res.status(403).json({ error: 'प्रोडक्शन सुरक्षा लॉक: सभी डेटा मिटाना (purge-data) अक्षम है।' });
+  }
   if (req.body?.confirmText !== 'CLEAR_ALL_SETU_DATA') {
     return res.status(400).json({ error: 'डेटा साफ़ करने के लिए confirmText="CLEAR_ALL_SETU_DATA" आवश्यक है।' });
   }
   try {
     if (getDbStatus().isMongoConnected) {
       const [uRes, cRes, mRes, bRes, kRes, dRes, nRes, akRes, sRes, jRes, biRes, soRes, rRes, msgRes, stRes] = await Promise.all([
-        models.User.deleteMany({}),
+        models.User.deleteMany({ role: { $ne: 'ADMIN' } }),
         models.Contractor.deleteMany({}),
         models.Material.deleteMany({}),
         models.Booking.deleteMany({}),
@@ -8696,7 +8720,7 @@ app.post('/api/admin/purge-data', requireAuth, requireRole('ADMIN'), async (req,
       financials: {
         grossPlatformVolume: 0,
         escrowFundsHeld: 0,
-        platformFeePercent: 5,
+        platformFeePercent: 0,
         platformCommissionEarned: 0,
       },
     };
@@ -9156,20 +9180,33 @@ app.delete('/api/admin/users/:id', requireAuth, requireRole('ADMIN'), async (req
       );
       if (!target) return res.status(404).json({ error: 'उपयोगकर्ता नहीं मिला।' });
       if (target.role === 'ADMIN') return res.status(403).json({ error: 'एडमिन खाता नहीं हटाया जा सकता।' });
-      await models.User.deleteOne({ _id: target._id });
-      return res.json({ success: true, deletedId: id });
+      const uid = String(target._id);
+      await Promise.all([
+        models.User.deleteOne({ _id: target._id }),
+        models.Contractor.deleteMany({ userId: uid }).catch(() => {}),
+        models.Supplier ? models.Supplier.deleteMany({ userId: uid }).catch(() => {}) : Promise.resolve(),
+        models.KycApplication.deleteMany({ userId: uid }).catch(() => {}),
+        recordAdminAuditFn(req.user, 'USER_DELETED', 'USER', target.setuId || id, { role: target.role }).catch(() => {}),
+      ]);
+      return res.json({ success: true, message: 'उपयोगकर्ता व संबद्ध रिकॉर्ड हटाए गए।', deletedId: id });
     }
     const localData = readLocalDb();
-    const before = (localData.users || []).length;
-    localData.users = (localData.users || []).filter(
-      (u) => !(u.role !== 'ADMIN' && (u.id === id || u.setuId === id))
-    );
-    if (localData.users.length === before) return res.status(404).json({ error: 'उपयोगकर्ता नहीं मिला।' });
+    const target = (localData.users || []).find((u) => u.id === id || u.setuId === id);
+    if (!target || target.role === 'ADMIN') {
+      return res.status(target?.role === 'ADMIN' ? 403 : 404).json({
+        error: target?.role === 'ADMIN' ? 'एडमिन खाता नहीं हटाया जा सकता।' : 'उपयोगकर्ता नहीं मिला।',
+      });
+    }
+    const uid = String(target.id || target._id || '');
+    localData.users = (localData.users || []).filter((u) => u !== target);
+    localData.contractors = (localData.contractors || []).filter((c) => String(c.userId || '') !== uid);
+    localData.suppliers = (localData.suppliers || []).filter((s) => String(s.userId || '') !== uid);
+    localData.kycApplications = (localData.kycApplications || []).filter((k) => String(k.userId || '') !== uid);
     writeLocalDb(localData);
-    return res.json({ success: true, deletedId: id });
+    return res.json({ success: true, message: 'उपयोगकर्ता व संबद्ध रिकॉर्ड हटाए गए।', deletedId: id });
   } catch (err) {
-    console.error('[Refresh]', err?.message);
-    return res.status(500).json({ error: 'सत्र नवीनीकरण विफल। कृपया पुनः लॉगिन करें।' });
+    console.error('[DeleteUser]', err?.message);
+    return res.status(500).json({ error: 'उपयोगकर्ता हटाने में त्रुटि हुई।' });
   }
 });
 

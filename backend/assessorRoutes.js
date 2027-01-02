@@ -722,12 +722,65 @@ function registerAssessorRoutes(app, deps) {
   });
 
   // 2. List Assignments (strict owner isolation; ADMIN sees all)
+  async function enrichAssignmentsForAdmin(rows) {
+    if (!Array.isArray(rows) || rows.length === 0) return [];
+    const cids = [...new Set(rows.map((r) => String(r.assessorId || '')).filter(Boolean))];
+    const uids = [...new Set(rows.map((r) => String(r.assessorUserId || '')).filter(Boolean))];
+    let contractors = [];
+    let users = [];
+    if (getDbStatus().isMongoConnected) {
+      const mongoose = require('mongoose');
+      const validUids = uids.filter((id) => mongoose.Types.ObjectId.isValid(id));
+      [contractors, users] = await Promise.all([
+        cids.length ? models.Contractor.find({ customId: { $in: cids } }).select('customId userId name city state locality qualification experienceYears sectors skills verified contactMobile phone').lean() : [],
+        validUids.length ? models.User.find({ _id: { $in: validUids } }).select('_id name phone contactMobile email kycVerified').lean() : [],
+      ]);
+    } else {
+      const localData = readLocalDb();
+      contractors = (localData.contractors || []).filter((c) => cids.includes(String(c.customId || c.id || '')));
+      users = (localData.users || []).filter((u) => uids.includes(String(u._id || u.id || '')));
+    }
+    const cMap = new Map(contractors.map((c) => [String(c.customId || c.id), c]));
+    const uMap = new Map(users.map((u) => [String(u._id || u.id), u]));
+    return rows.map((r) => {
+      const c = cMap.get(String(r.assessorId || '')) || {};
+      const u = uMap.get(String(r.assessorUserId || c.userId || '')) || {};
+      const rawPhone = String(u.contactMobile || u.phone || c.contactMobile || c.phone || '').replace(/\D/g, '').slice(-10);
+      return {
+        ...r,
+        netPayable: computeNetPayable(r),
+        // Safe Admin-only contact card (NEVER exposes full Aadhaar/PAN/bank/doc file paths!)
+        assessorContact: {
+          phone: rawPhone,
+          email: String(u.email || ''),
+          city: String(c.city || r.city || ''),
+          state: String(c.state || r.state || ''),
+          qualification: String(c.qualification || ''),
+          experienceYears: Number(c.experienceYears) || 0,
+          sectors: Array.isArray(c.sectors) ? c.sectors : [],
+          skills: Array.isArray(c.skills) ? c.skills : [],
+          kycVerified: Boolean(c.verified || u.kycVerified),
+        },
+      };
+    });
+  }
+
+  function csvSafeCell(val) {
+    let s = String(val ?? '').replace(/\r?\n/g, ' ').trim();
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+
   app.get('/api/assessor/assignments', requireAuth, async (req, res) => {
     try {
       const isAdmin = String(req.user.role || '').toUpperCase() === 'ADMIN';
       if (isAdmin) {
-        const rows = await listAssignmentsFor(req.query.status ? { status: String(req.query.status).toUpperCase() } : {});
-        return res.json({ success: true, data: rows.map((r) => ({ ...r, netPayable: computeNetPayable(r) })) });
+        const filter = {};
+        if (req.query.status) filter.status = String(req.query.status).toUpperCase();
+        if (req.query.jobId) filter.jobId = String(req.query.jobId);
+        const rows = await listAssignmentsFor(filter);
+        const enriched = await enrichAssignmentsForAdmin(rows);
+        return res.json({ success: true, data: enriched });
       }
       const c = await findOwnContractor(req.user);
       if (!c) return res.json({ success: true, data: [] });
@@ -736,6 +789,81 @@ function registerAssessorRoutes(app, deps) {
       return res.json({ success: true, data: rows.map((r) => ({ ...r, netPayable: computeNetPayable(r) })) });
     } catch (err) {
       return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
+    }
+  });
+
+  // 2b. Admin 1-Click Excel (UTF-8 BOM CSV) Export of Assessor Job Applicants — zero Aadhaar/PAN leak!
+  app.get('/api/admin/assessor/assignments/export', requireAuth, requireRole('ADMIN'), async (req, res) => {
+    try {
+      const filter = {};
+      if (req.query.status && req.query.status !== 'ALL') filter.status = String(req.query.status).toUpperCase();
+      if (req.query.jobId && req.query.jobId !== 'ALL') filter.jobId = String(req.query.jobId);
+      const rows = await listAssignmentsFor(filter);
+      const enriched = await enrichAssignmentsForAdmin(rows);
+
+      const headers = [
+        'Assignment ID',
+        'Job Title',
+        'Applicant Name',
+        'Phone / WhatsApp',
+        'Email',
+        'City',
+        'State',
+        'Qualification',
+        'Experience (Yrs)',
+        'Sectors',
+        'Skills',
+        'KYC Status',
+        'Status',
+        'Proposed Fee (INR)',
+        'Assessment Fee (INR)',
+        'TA/DA Claimed (INR)',
+        'Net Payable (INR)',
+        'Payment Status',
+        'UTR / Ref',
+        'Application Note',
+        'Applied Date',
+      ];
+      const csvLines = [headers.map(csvSafeCell).join(',')];
+      for (const r of enriched) {
+        const ct = r.assessorContact || {};
+        csvLines.push([
+          r.id,
+          r.jobTitle,
+          r.assessorName,
+          ct.phone ? `+91 ${ct.phone}` : '',
+          ct.email || '',
+          ct.city || '',
+          ct.state || '',
+          ct.qualification || '',
+          ct.experienceYears || 0,
+          (ct.sectors || []).join(' | '),
+          (ct.skills || []).join(' | '),
+          ct.kycVerified ? 'VERIFIED' : 'PENDING/UNVERIFIED',
+          r.status,
+          r.proposedFee ?? '',
+          r.assessmentFee ?? 0,
+          r.taDaClaimed ?? 0,
+          r.netPayable ?? 0,
+          r.paymentStatus || 'NOT_DUE',
+          r.paymentVerificationRef || '',
+          r.applicationNote || '',
+          r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-IN') : '',
+        ].map(csvSafeCell).join(','));
+      }
+
+      if (typeof recordAudit === 'function') {
+        await recordAudit(req.user, 'ASSESSOR_CSV_EXPORTED', 'ASSIGNMENT', filter.jobId || 'ALL', { count: enriched.length }).catch(() => {});
+      }
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="setu-assessor-applicants-${new Date().toISOString().slice(0, 10)}.csv"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store');
+      // UTF-8 BOM guarantees Hindi/Devanagari opens cleanly in Microsoft Excel & Google Sheets
+      return res.send('\uFEFF' + csvLines.join('\r\n'));
+    } catch (err) {
+      console.error('[AssessorCsvExport]', err?.message);
+      return res.status(500).json({ error: 'Unable to export Excel file right now.' });
     }
   });
 

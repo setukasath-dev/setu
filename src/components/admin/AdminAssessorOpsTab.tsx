@@ -1,33 +1,54 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
   TextInput,
   TouchableOpacity,
   ActivityIndicator,
+  Linking,
   StyleSheet,
 } from 'react-native';
 import { ApiService } from '../../services/api';
 import { SetuIcon } from '../SetuIcon';
 import { showAppAlert, showAppToast } from '../../utils/appAlert';
+import { useTheme } from '../../theme/ThemeContext';
 import {
-  ASSESSOR_PALETTE as P,
   AssessorAssignment,
+  AssessorPalette,
   fmtInr,
+  getAssessorPalette,
   statusMeta,
 } from '../assessor/assessorTypes';
+
+type AdminAssessorRow = AssessorAssignment & {
+  assessorContact?: {
+    phone?: string;
+    email?: string;
+    city?: string;
+    state?: string;
+    qualification?: string;
+    experienceYears?: number;
+    kycVerified?: boolean;
+  };
+};
 
 interface AdminAssessorOpsTabProps {
   isHi: boolean;
 }
 
 export const AdminAssessorOpsTab: React.FC<AdminAssessorOpsTabProps> = ({ isHi }) => {
+  const { isDark } = useTheme();
+  const P = useMemo(() => getAssessorPalette(isDark), [isDark]);
+  const s = useMemo(() => makeStyles(P), [P]);
   const t = (hi: string, en: string) => (isHi ? hi : en);
-  const [rows, setRows] = useState<AssessorAssignment[]>([]);
+  const [rows, setRows] = useState<AdminAssessorRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [filter, setFilter] = useState('ALL');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [revNotes, setRevNotes] = useState<Record<string, string>>({});
+  const [cancelOpenId, setCancelOpenId] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
   const [payDrafts, setPayDrafts] = useState<
     Record<string, { tada: string; dedLabel: string; dedAmt: string; utr: string; note: string }>
   >({});
@@ -98,19 +119,61 @@ export const AdminAssessorOpsTab: React.FC<AdminAssessorOpsTabProps> = ({ isHi }
     }
   };
 
+  const handleExportExcel = async () => {
+    setExporting(true);
+    try {
+      const res = await ApiService.downloadAssessorApplicantsCsv({ status: filter });
+      if (res?.success) {
+        showAppToast(t('Excel फाइल डाउनलोड हुई', 'Excel file downloaded'), res.filename || 'applicants.csv', 'success');
+      } else {
+        showAppAlert(t('निर्यात त्रुटि', 'Export Error'), res?.error || 'Could not export CSV.');
+      }
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleConfirmCancel = async (id: string) => {
+    if (cancelReason.trim().length < 5) {
+      showAppAlert(t('कारण आवश्यक', 'Reason required'), t('कम से कम 5 अक्षर लिखें।', 'Enter at least 5 characters explaining why.'));
+      return;
+    }
+    setCancelOpenId(null);
+    const reason = cancelReason.trim();
+    setCancelReason('');
+    await handleTransition(id, 'CANCELLED', reason);
+  };
+
   const visible = filter === 'ALL' ? rows : rows.filter((r) => r.status === filter);
 
   return (
     <View style={s.card}>
       <View style={s.headRow}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
           <SetuIcon name="clipboard-list" size={18} color={P.indigo} />
-          <Text style={s.title}>{t('असेसर असाइनमेंट व भुगतान सत्यापन', 'Assessor Ops & Payment Verification')}</Text>
+          <Text style={s.title}>{t('असेसर आवेदक व भुगतान', 'Assessor Applicants & Payouts')}</Text>
         </View>
-        <TouchableOpacity style={s.refreshBtn} onPress={() => void loadRows()}>
-          <SetuIcon name="refresh" size={15} color={P.navy} />
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+          <TouchableOpacity
+            style={[s.okBtn, { flexDirection: 'row', alignItems: 'center', gap: 5, opacity: exporting ? 0.6 : 1 }]}
+            disabled={exporting}
+            onPress={() => void handleExportExcel()}
+          >
+            <SetuIcon name="download" size={14} color="#FFFFFF" />
+            <Text style={s.priText}>{exporting ? '...' : t('Excel डाउनलोड', 'Export Excel')}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={s.refreshBtn} onPress={() => void loadRows()} accessibilityLabel="Refresh applicants">
+            <SetuIcon name="refresh" size={15} color={P.navy} />
+          </TouchableOpacity>
+        </View>
       </View>
+
+      <Text style={s.meta}>
+        {t(
+          'सरल प्रक्रिया: आवेदक देखें → Call/WhatsApp से बात करें → Assign दबाएँ → रिपोर्ट जाँचकर Paid करें।',
+          'Simple flow: Check applicant → Call / WhatsApp → Assign → Review report → Mark Paid with UTR.'
+        )}
+      </Text>
 
       <View style={s.chipWrap}>
         {(['ALL', 'APPLIED', 'SHORTLISTED', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'SUBMITTED', 'UNDER_REVIEW', 'REVISION_REQUESTED', 'COMPLETED'] as const).map((st) => (
@@ -153,6 +216,42 @@ export const AdminAssessorOpsTab: React.FC<AdminAssessorOpsTabProps> = ({ isHi }
               <Text style={s.meta}>
                 Fee: {fmtInr(a.assessmentFee)} • TA/DA Claimed: {fmtInr(a.taDaClaimed)} • Net: {fmtInr(a.netPayable)} • Evidence: {a.evidence?.length || 0}
               </Text>
+              {a.assessorContact && (Boolean(a.assessorContact.phone) || Boolean(a.assessorContact.email)) && (
+                <View style={s.btnRow}>
+                  {Boolean(a.assessorContact.phone) && (
+                    <>
+                      <TouchableOpacity
+                        style={s.secBtn}
+                        onPress={() => void Linking.openURL(`tel:+91${a.assessorContact!.phone}`)}
+                      >
+                        <Text style={s.secText}>Call {a.assessorContact.phone}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[s.okBtn, { backgroundColor: '#16A34A' }]}
+                        onPress={() =>
+                          void Linking.openURL(
+                            `https://wa.me/91${a.assessorContact!.phone}?text=${encodeURIComponent(`Namaste ${a.assessorName}, SETU par aapke "${a.jobTitle}" aavedan ke baare mein baat karni thi.`)}`
+                          )
+                        }
+                      >
+                        <Text style={s.priText}>WhatsApp</Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
+                  {Boolean(a.assessorContact.email) && (
+                    <TouchableOpacity
+                      style={s.secBtn}
+                      onPress={() =>
+                        void Linking.openURL(
+                          `mailto:${a.assessorContact!.email}?subject=${encodeURIComponent(`SETU Assignment: ${a.jobTitle}`)}`
+                        )
+                      }
+                    >
+                      <Text style={s.secText}>Email</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
               {a.checkIn && (
                 <Text style={s.geo}>GPS In: {a.checkIn.lat.toFixed(4)}, {a.checkIn.lng.toFixed(4)}</Text>
               )}
@@ -191,11 +290,32 @@ export const AdminAssessorOpsTab: React.FC<AdminAssessorOpsTabProps> = ({ isHi }
                   </TouchableOpacity>
                 )}
                 {!['COMPLETED', 'CANCELLED'].includes(a.status) && (
-                  <TouchableOpacity style={s.badBtn} disabled={busy} onPress={() => void handleTransition(a.id, 'CANCELLED')}>
+                  <TouchableOpacity style={s.badBtn} disabled={busy} onPress={() => { setCancelOpenId(a.id); setCancelReason(''); }}>
                     <Text style={s.badText}>Cancel</Text>
                   </TouchableOpacity>
                 )}
               </View>
+
+              {cancelOpenId === a.id && (
+                <View style={s.payBox}>
+                  <Text style={s.payTitle}>{t('रद्द करने की पुष्टि (कारण लिखें)', 'Confirm Cancel (reason required)')}</Text>
+                  <TextInput
+                    style={s.input}
+                    value={cancelReason}
+                    onChangeText={setCancelReason}
+                    placeholder={t('कम से कम 5 अक्षर लिखें...', 'Enter reason (min 5 chars)...')}
+                    placeholderTextColor={P.textMuted}
+                  />
+                  <View style={s.btnRow}>
+                    <TouchableOpacity style={s.secBtn} onPress={() => setCancelOpenId(null)}>
+                      <Text style={s.secText}>{t('वापस', 'Back')}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={s.badBtn} disabled={busy} onPress={() => void handleConfirmCancel(a.id)}>
+                      <Text style={s.badText}>{t('हाँ, रद्द करें', 'Confirm Cancel')}</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
 
               {['SUBMITTED', 'UNDER_REVIEW'].includes(a.status) && (
                 <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -278,34 +398,36 @@ export const AdminAssessorOpsTab: React.FC<AdminAssessorOpsTabProps> = ({ isHi }
   );
 };
 
-const s = StyleSheet.create({
-  card: { backgroundColor: P.white, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: P.border, gap: 10 },
-  headRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  title: { fontSize: 15, fontWeight: '800', color: P.navy },
-  refreshBtn: { width: 34, height: 34, borderRadius: 8, borderWidth: 1, borderColor: P.border, alignItems: 'center', justifyContent: 'center' },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1, borderColor: P.border, backgroundColor: P.bg },
-  chipActive: { backgroundColor: P.indigo, borderColor: P.indigo },
-  chipText: { fontSize: 11, fontWeight: '700', color: P.navy },
-  chipTextActive: { color: P.white },
-  item: { backgroundColor: P.bg, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: P.border, gap: 8 },
-  itemTitle: { fontSize: 14, fontWeight: '800', color: P.navy },
-  meta: { fontSize: 12, color: P.textMuted },
-  geo: { fontSize: 12, color: P.info, fontWeight: '700' },
-  report: { fontSize: 12, color: '#334155', backgroundColor: P.white, padding: 8, borderRadius: 8 },
-  badge: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
-  badgeText: { fontSize: 11, fontWeight: '800' },
-  btnRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  priBtn: { backgroundColor: P.indigo, paddingHorizontal: 12, height: 34, borderRadius: 8, justifyContent: 'center' },
-  okBtn: { backgroundColor: P.success, paddingHorizontal: 12, height: 34, borderRadius: 8, justifyContent: 'center' },
-  priText: { color: P.white, fontSize: 12, fontWeight: '800' },
-  secBtn: { backgroundColor: P.indigoSoft, borderWidth: 1, borderColor: P.indigoBorder, paddingHorizontal: 12, height: 34, borderRadius: 8, justifyContent: 'center' },
-  secText: { color: P.indigo, fontSize: 12, fontWeight: '800' },
-  badBtn: { backgroundColor: P.dangerBg, borderWidth: 1, borderColor: '#FCA5A5', paddingHorizontal: 12, height: 34, borderRadius: 8, justifyContent: 'center' },
-  badText: { color: P.danger, fontSize: 12, fontWeight: '800' },
-  input: { backgroundColor: P.white, borderWidth: 1, borderColor: P.border, borderRadius: 8, paddingHorizontal: 10, height: 36, fontSize: 12, color: P.text },
-  payBox: { backgroundColor: P.white, borderWidth: 1, borderColor: P.indigoBorder, borderRadius: 10, padding: 10, gap: 8 },
-  payTitle: { fontSize: 12, fontWeight: '800', color: P.navy },
-  row3: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-  emptyText: { fontSize: 12, color: P.textMuted, paddingVertical: 10 },
-});
+function makeStyles(P: AssessorPalette) {
+  return StyleSheet.create({
+    card: { backgroundColor: P.white, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: P.border, gap: 10 },
+    headRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+    title: { fontSize: 15, fontWeight: '800', color: P.navy },
+    refreshBtn: { width: 34, height: 34, borderRadius: 8, borderWidth: 1, borderColor: P.border, backgroundColor: P.bg, alignItems: 'center', justifyContent: 'center' },
+    chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    chip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1, borderColor: P.border, backgroundColor: P.bg },
+    chipActive: { backgroundColor: '#4F46E5', borderColor: '#4F46E5' },
+    chipText: { fontSize: 11, fontWeight: '700', color: P.navy },
+    chipTextActive: { color: '#FFFFFF' },
+    item: { backgroundColor: P.bg, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: P.border, gap: 8 },
+    itemTitle: { fontSize: 14, fontWeight: '800', color: P.navy },
+    meta: { fontSize: 12, color: P.textMuted },
+    geo: { fontSize: 12, color: P.info, fontWeight: '700' },
+    report: { fontSize: 12, color: P.text, backgroundColor: P.white, padding: 8, borderRadius: 8 },
+    badge: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
+    badgeText: { fontSize: 11, fontWeight: '800' },
+    btnRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    priBtn: { backgroundColor: '#4F46E5', paddingHorizontal: 12, height: 34, borderRadius: 8, justifyContent: 'center' },
+    okBtn: { backgroundColor: '#047857', paddingHorizontal: 12, height: 34, borderRadius: 8, justifyContent: 'center' },
+    priText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+    secBtn: { backgroundColor: P.indigoSoft, borderWidth: 1, borderColor: P.indigoBorder, paddingHorizontal: 12, height: 34, borderRadius: 8, justifyContent: 'center' },
+    secText: { color: P.indigo, fontSize: 12, fontWeight: '800' },
+    badBtn: { backgroundColor: P.dangerBg, borderWidth: 1, borderColor: P.danger, paddingHorizontal: 12, height: 34, borderRadius: 8, justifyContent: 'center' },
+    badText: { color: P.danger, fontSize: 12, fontWeight: '800' },
+    input: { backgroundColor: P.white, borderWidth: 1, borderColor: P.border, borderRadius: 8, paddingHorizontal: 10, height: 36, fontSize: 12, color: P.text },
+    payBox: { backgroundColor: P.white, borderWidth: 1, borderColor: P.indigoBorder, borderRadius: 10, padding: 10, gap: 8 },
+    payTitle: { fontSize: 12, fontWeight: '800', color: P.navy },
+    row3: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
+    emptyText: { fontSize: 12, color: P.textMuted, paddingVertical: 10 },
+  });
+}

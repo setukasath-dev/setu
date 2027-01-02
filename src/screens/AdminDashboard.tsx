@@ -100,6 +100,14 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
   const [loadingControl, setLoadingControl] = useState(false);
   const [sampleSeedState, setSampleSeedState] = useState<{ seeded: boolean; counts?: { contractors: number; materials: number } } | null>(null);
   const [seedToggling, setSeedToggling] = useState(false);
+  const [dirSearch, setDirSearch] = useState('');
+  const [dirLimit, setDirLimit] = useState(25);
+  const [editingJobId, setEditingJobId] = useState<string | null>(null);
+  const [editJobTitle, setEditJobTitle] = useState('');
+  const [editJobDesc, setEditJobDesc] = useState('');
+  const [editJobQual, setEditJobQual] = useState('');
+  const [editJobFee, setEditJobFee] = useState('');
+  const [editJobSaving, setEditJobSaving] = useState(false);
 
   // Admin RAG Sovereign & Unified Agent Signal
   const [sovereignPending, setSovereignPending] = useState(false);
@@ -637,17 +645,17 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
               'API Health, KYC Desk, Escrow aur SETU-HERO AI.'
             )}
           </Text>
-          {/* Exclusive 4-Tab Control Switcher */}
+          {/* 7-Tab Control Switcher */}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
             <View style={styles.adminTabsRow}>
               {[
-                { key: 'OVERVIEW' as AdminTab, label: '📊 अवलोकन & KYC' },
-                { key: 'ASSESSOR_OPS' as AdminTab, label: '📋 Assessor Ops' },
-                { key: 'CATEGORIES' as AdminTab, label: '🗂️ कैटेगरी कंट्रोल' },
-                { key: 'OPERATIONS' as AdminTab, label: '🛡️ मॉडरेशन, टिकट व लेज़र' },
-                { key: 'SYSTEM_APIS' as AdminTab, label: '🔑 API व सिस्टम हब' },
-                { key: 'DIRECTORY' as AdminTab, label: '🗃️ डेटाबेस व ब्रॉडकास्ट' },
-                { key: 'HERO_AI' as AdminTab, label: '🤖 SETU-HERO AI' },
+                { key: 'OVERVIEW' as AdminTab, label: pickLang(language, 'अवलोकन & KYC', 'Overview & KYC', 'Overview & KYC') },
+                { key: 'ASSESSOR_OPS' as AdminTab, label: pickLang(language, 'असेसर आवेदक', 'Assessor Ops', 'Assessor Ops') },
+                { key: 'CATEGORIES' as AdminTab, label: pickLang(language, 'कैटेगरी कंट्रोल', 'Categories', 'Categories') },
+                { key: 'OPERATIONS' as AdminTab, label: pickLang(language, 'ऑपरेशन व लेज़र', 'Operations', 'Operations') },
+                { key: 'SYSTEM_APIS' as AdminTab, label: pickLang(language, 'API व सिस्टम', 'APIs & System', 'APIs & System') },
+                { key: 'DIRECTORY' as AdminTab, label: pickLang(language, 'डायरेक्टरी व अलर्ट', 'Directory', 'Directory') },
+                { key: 'HERO_AI' as AdminTab, label: 'SETU-HERO AI' },
               ].map((tb) => {
                 const isActive = activeTab === tb.key;
                 return (
@@ -1425,13 +1433,15 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
                 )}
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginVertical: 8 }}>
-                {(['ALL', 'CUSTOMER', 'KARIGAR', 'CONTRACTOR', 'VENDOR'] as const).map((r) => (
+                {(['ALL', 'CUSTOMER', 'CONTRACTOR', 'VENDOR'] as const).map((r) => (
                   <TouchableOpacity
                     key={r}
                     style={[styles.targetChip, broadcastTarget === r && styles.targetChipActive]}
                     onPress={() => setBroadcastTarget(r)}
                   >
-                    <Text style={[styles.targetChipText, broadcastTarget === r && { color: '#FFFFFF' }]}>{r}</Text>
+                    <Text style={[styles.targetChipText, broadcastTarget === r && { color: '#FFFFFF' }]}>
+                      {r === 'CONTRACTOR' ? 'SPECIALIST / AGENCY' : r === 'VENDOR' ? 'SUPPLIER' : r}
+                    </Text>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -1472,52 +1482,83 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
 
             <View style={styles.sectionCard}>
               <Text style={styles.sectionTitle}>
-                👷 लाइव कारीगर ({systemControl?.contractors?.length || 0}) • 🧱 सामग्री ({systemControl?.materials?.length || 0}) • 👤 यूज़र ({systemControl?.users?.length || 0})
+                {pickLang(
+                  language,
+                  `लाइव पार्टनर (${systemControl?.contractors?.length || 0}) • सामग्री (${systemControl?.materials?.length || 0}) • यूज़र (${systemControl?.users?.length || 0})`,
+                  `Live Partners (${systemControl?.contractors?.length || 0}) • Items (${systemControl?.materials?.length || 0}) • Users (${systemControl?.users?.length || 0})`,
+                  `Partners (${systemControl?.contractors?.length || 0}) • Items (${systemControl?.materials?.length || 0}) • Users (${systemControl?.users?.length || 0})`
+                )}
               </Text>
-              {(systemControl?.contractors || []).slice(0, 10).map((c: any) => (
-                <View key={c.customId || c.id || c._id} style={styles.dirRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.kycName}>{c.name} {c.verified ? '✓' : '⏳'}</Text>
-                    <Text style={styles.kycDate}>{c.category} • {c.city || 'भोपाल'}</Text>
-                  </View>
-                  <TouchableOpacity
-                    style={styles.rejectBtn}
-                    onPress={() => handleDeleteDirectoryItem('contractor', c.customId || c.id || c._id, c.name)}
-                  >
-                    <Text style={styles.rejectBtnText}>हटाएं</Text>
-                  </TouchableOpacity>
-                </View>
-              ))}
-              {(systemControl?.materials || []).slice(0, 10).map((m: any) => (
-                <View key={m.customId || m.id || m._id} style={styles.dirRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.kycName}>{m.name} (₹{m.sellingPrice})</Text>
-                    <Text style={styles.kycDate}>{m.storeName} • {m.category}</Text>
-                  </View>
-                  <TouchableOpacity
-                    style={styles.rejectBtn}
-                    onPress={() => handleDeleteDirectoryItem('material', m.customId || m.id || m._id, m.name)}
-                  >
-                    <Text style={styles.rejectBtnText}>हटाएं</Text>
-                  </TouchableOpacity>
-                </View>
-              ))}
-              {(systemControl?.users || []).slice(0, 10).map((u: any) => (
-                <View key={u._id || u.id || u.setuId} style={styles.dirRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.kycName}>{u.name} ({u.role})</Text>
-                    <Text style={styles.kycDate}>{u.setuId} • {u.email || u.phone}</Text>
-                  </View>
-                  {u.role !== 'ADMIN' && (
-                    <TouchableOpacity
-                      style={styles.rejectBtn}
-                      onPress={() => handleDeleteDirectoryItem('user', u.setuId || u._id || u.id, u.name)}
-                    >
-                      <Text style={styles.rejectBtnText}>हटाएं</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              ))}
+              <TextInput
+                placeholderTextColor="#94A3B8"
+                style={[styles.adminInput, { marginTop: 6, marginBottom: 8 }]}
+                placeholder={pickLang(language, 'नाम, शहर, ईमेल या फोन खोजें...', 'Search name, city, email, or phone...', 'Search karein...')}
+                value={dirSearch}
+                onChangeText={setDirSearch}
+              />
+              {(() => {
+                const q = dirSearch.trim().toLowerCase();
+                const matchDir = (hay: string) => !q || hay.toLowerCase().includes(q);
+                const cList = (systemControl?.contractors || []).filter((c: any) => matchDir(`${c.name || ''} ${c.category || ''} ${c.city || ''}`));
+                const mList = (systemControl?.materials || []).filter((m: any) => matchDir(`${m.name || ''} ${m.storeName || ''} ${m.category || ''}`));
+                const uList = (systemControl?.users || []).filter((u: any) => matchDir(`${u.name || ''} ${u.email || ''} ${u.phone || ''} ${u.setuId || ''}`));
+                return (
+                  <>
+                    {cList.slice(0, dirLimit).map((c: any) => (
+                      <View key={c.customId || c.id || c._id} style={styles.dirRow}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.kycName}>{c.name} {c.verified ? '✓' : '⏳'}</Text>
+                          <Text style={styles.kycDate}>{c.category} • {c.city || ''}</Text>
+                        </View>
+                        <TouchableOpacity
+                          style={styles.rejectBtn}
+                          onPress={() => handleDeleteDirectoryItem('contractor', c.customId || c.id || c._id, c.name)}
+                        >
+                          <Text style={styles.rejectBtnText}>{pickLang(language, 'हटाएँ', 'Delete', 'Delete')}</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                    {mList.slice(0, dirLimit).map((m: any) => (
+                      <View key={m.customId || m.id || m._id} style={styles.dirRow}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.kycName}>{m.name} (₹{m.sellingPrice})</Text>
+                          <Text style={styles.kycDate}>{m.storeName} • {m.category}</Text>
+                        </View>
+                        <TouchableOpacity
+                          style={styles.rejectBtn}
+                          onPress={() => handleDeleteDirectoryItem('material', m.customId || m.id || m._id, m.name)}
+                        >
+                          <Text style={styles.rejectBtnText}>{pickLang(language, 'हटाएँ', 'Delete', 'Delete')}</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                    {uList.slice(0, dirLimit).map((u: any) => (
+                      <View key={u._id || u.id || u.setuId} style={styles.dirRow}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.kycName}>{u.name} ({u.role})</Text>
+                          <Text style={styles.kycDate}>{u.setuId} • {u.email || u.phone}</Text>
+                        </View>
+                        {u.role !== 'ADMIN' && (
+                          <TouchableOpacity
+                            style={styles.rejectBtn}
+                            onPress={() => handleDeleteDirectoryItem('user', u.setuId || u._id || u.id, u.name)}
+                          >
+                            <Text style={styles.rejectBtnText}>{pickLang(language, 'हटाएँ', 'Delete', 'Delete')}</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    ))}
+                    {(cList.length > dirLimit || mList.length > dirLimit || uList.length > dirLimit) && (
+                      <TouchableOpacity
+                        style={[styles.refreshPill, { alignSelf: 'center', marginTop: 8 }]}
+                        onPress={() => setDirLimit((n) => n + 25)}
+                      >
+                        <Text style={styles.refreshPillText}>{pickLang(language, 'और दिखाएँ', 'Load more', 'Load more')}</Text>
+                      </TouchableOpacity>
+                    )}
+                  </>
+                );
+              })()}
             </View>
           </View>
         )}
@@ -1544,7 +1585,7 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
           <>
             <View style={{ backgroundColor: isDark ? 'rgba(22,163,74,0.16)' : '#ECFDF5', borderWidth: 1, borderColor: isDark ? 'rgba(74,222,128,0.35)' : '#A7F3D0', borderRadius: 12, padding: 12, marginBottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
               <View style={{ flex: 1, minWidth: 220 }}>
-                <Text style={{ fontSize: 12, fontWeight: '800', color: '#065F46' }}>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: isDark ? '#A7F3D0' : '#065F46' }}>
                   {pickLang(
                     language,
                     'लाइव प्रोडक्शन आंकड़े सक्रिय — डेमो डेटा वित्तीय गणना से बाहर रखा गया है।',
@@ -1553,7 +1594,7 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
                   )}
                 </Text>
                 {sampleSeedState ? (
-                  <Text style={{ fontSize: 12, color: '#047857', marginTop: 2 }}>
+                  <Text style={{ fontSize: 12, color: isDark ? '#6EE7B7' : '#047857', marginTop: 2 }}>
                     {sampleSeedState.seeded
                       ? pickLang(
                           language,
@@ -2092,9 +2133,9 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
                     placeholder="Admin टिप्पणी / अनुमोदन नोट लिखें..."
                   />
 
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
                     <TouchableOpacity
-                      style={[styles.resolveBtn, { flex: 1, backgroundColor: '#059669', opacity: locked ? 0.6 : 1 }]}
+                      style={[styles.resolveBtn, { flex: 1, minWidth: 120, backgroundColor: '#059669', opacity: locked ? 0.6 : 1 }]}
                       disabled={locked}
                       onPress={async () => {
                         setJobModLock((p) => ({ ...p, [j.id]: true }));
@@ -2114,10 +2155,10 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
                         }
                       }}
                     >
-                      <Text style={styles.resolveBtnText}>✓ Approve & Go Live</Text>
+                      <Text style={styles.resolveBtnText}>✓ Approve</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={[styles.resolveBtn, { flex: 1, backgroundColor: '#DC2626', opacity: locked ? 0.6 : 1 }]}
+                      style={[styles.resolveBtn, { flex: 1, minWidth: 90, backgroundColor: '#D97706', opacity: locked ? 0.6 : 1 }]}
                       disabled={locked}
                       onPress={async () => {
                         setJobModLock((p) => ({ ...p, [j.id]: true }));
@@ -2139,7 +2180,96 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
                     >
                       <Text style={styles.resolveBtnText}>✗ Reject</Text>
                     </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.resolveBtn, { backgroundColor: '#4F46E5', paddingHorizontal: 12, opacity: locked ? 0.6 : 1 }]}
+                      disabled={locked}
+                      onPress={() => {
+                        setEditingJobId(editingJobId === j.id ? null : j.id);
+                        setEditJobTitle(j.title || '');
+                        setEditJobDesc(j.description || '');
+                        setEditJobQual((j as any).qualificationRequired || '');
+                        setEditJobFee(String((j as any).assessmentFee ?? j.budget ?? ''));
+                      }}
+                    >
+                      <Text style={styles.resolveBtnText}>{pickLang(language, 'संपादित', 'Edit', 'Edit')}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.resolveBtn, { backgroundColor: '#DC2626', paddingHorizontal: 12, opacity: locked ? 0.6 : 1 }]}
+                      disabled={locked}
+                      onPress={() => {
+                        showAppAlert(
+                          pickLang(language, 'जॉब हटाएँ?', 'Delete Job?', 'Job Delete Karein?'),
+                          pickLang(language, `"${j.title}" को स्थायी रूप से हटाया जाएगा।`, `Permanently delete "${j.title}"?`, `"${j.title}" delete karein?`),
+                          [
+                            { text: pickLang(language, 'रद्द', 'Cancel', 'Cancel'), style: 'cancel' },
+                            {
+                              text: pickLang(language, 'हाँ, हटाएँ', 'Delete', 'Delete'),
+                              style: 'destructive',
+                              onPress: async () => {
+                                setJobModLock((p) => ({ ...p, [j.id]: true }));
+                                try {
+                                  const res = await ApiService.deleteAdminJob(j.id);
+                                  if (res?.success) {
+                                    setAdminJobs((prev) => prev.filter((x) => x.id !== j.id));
+                                    showAppToast(pickLang(language, 'जॉब हटाई गई', 'Job Deleted', 'Job Delete Hui'), '', 'info');
+                                  } else {
+                                    showAppAlert('Error', res?.error || 'Could not delete job.');
+                                  }
+                                } finally {
+                                  setJobModLock((p) => ({ ...p, [j.id]: false }));
+                                }
+                              },
+                            },
+                          ]
+                        );
+                      }}
+                    >
+                      <Text style={styles.resolveBtnText}>{pickLang(language, 'हटाएँ', 'Delete', 'Delete')}</Text>
+                    </TouchableOpacity>
                   </View>
+
+                  {editingJobId === j.id && (
+                    <View style={{ marginTop: 10, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: '#818CF8', gap: 6, backgroundColor: isDark ? 'rgba(99,102,241,0.12)' : '#EEF2FF' }}>
+                      <TextInput placeholderTextColor="#94A3B8" style={styles.adminInput} value={editJobTitle} onChangeText={setEditJobTitle} placeholder="Job Title" />
+                      <TextInput placeholderTextColor="#94A3B8" style={[styles.adminInput, { minHeight: 60, textAlignVertical: 'top' }]} multiline value={editJobDesc} onChangeText={setEditJobDesc} placeholder="Description / Scope" />
+                      <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                        <TextInput placeholderTextColor="#94A3B8" style={[styles.adminInput, { flex: 1, minWidth: 130 }]} value={editJobQual} onChangeText={setEditJobQual} placeholder="Qualification (e.g. Graduation)" />
+                        <TextInput placeholderTextColor="#94A3B8" style={[styles.adminInput, { width: 120 }]} keyboardType="numeric" value={editJobFee} onChangeText={(v) => setEditJobFee(v.replace(/\D/g, ''))} placeholder="Fee ₹" />
+                      </View>
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <TouchableOpacity style={[styles.resolveBtn, { backgroundColor: '#64748B', paddingHorizontal: 14 }]} onPress={() => setEditingJobId(null)}>
+                          <Text style={styles.resolveBtnText}>{pickLang(language, 'रद्द', 'Cancel', 'Cancel')}</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.resolveBtn, { flex: 1, backgroundColor: '#4F46E5', opacity: editJobSaving ? 0.6 : 1 }]}
+                          disabled={editJobSaving}
+                          onPress={async () => {
+                            setEditJobSaving(true);
+                            try {
+                              const payload: Record<string, any> = {
+                                title: editJobTitle.trim(),
+                                description: editJobDesc.trim(),
+                                qualificationRequired: editJobQual.trim(),
+                                ...(editJobFee.trim() ? { assessmentFee: Number(editJobFee) } : {}),
+                              };
+                              const res = await ApiService.updateAdminJob(j.id, payload);
+                              if (res?.success) {
+                                setAdminJobs((prev) => prev.map((x) => (x.id === j.id ? { ...x, ...payload } : x)));
+                                setEditingJobId(null);
+                                showAppToast(pickLang(language, 'जॉब अपडेट हुई', 'Job Updated', 'Job Update Hui'), '', 'success');
+                              } else {
+                                showAppAlert('Error', res?.error || 'Could not update job.');
+                              }
+                            } finally {
+                              setEditJobSaving(false);
+                            }
+                          }}
+                        >
+                          <Text style={styles.resolveBtnText}>{editJobSaving ? '...' : pickLang(language, 'सेव करें', 'Save Changes', 'Save')}</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  )}
                 </View>
               );
             });

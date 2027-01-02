@@ -696,7 +696,8 @@ function registerAdminExtraRoutes(app, deps) {
           : 'सभी सैंपल डेटा सुरक्षित रूप से हटा दिए गए।',
       });
     } catch (err) {
-      return res.status(500).json({ success: false, error: err?.message || 'Sample seed failed' });
+      console.error('[SampleSeed]', err?.message);
+      return res.status(500).json({ success: false, error: 'Sample seed update failed. Please try again.' });
     }
   });
 

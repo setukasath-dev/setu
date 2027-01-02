@@ -1087,9 +1087,12 @@ function registerP3Routes(app, deps) {
       });
       return res.json({ success: true, count: hydrated.length, data: hydrated });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      console.error('[PublicJobs]', err?.message);
+      return res.status(500).json({ error: 'जॉब सूची लोड करने में त्रुटि हुई।' });
     }
   });
+
+  // Official SETU Company direct job post
 
   app.post('/api/jobs', requireAuth, async (req, res) => {
     try {
@@ -1396,7 +1399,94 @@ function registerP3Routes(app, deps) {
       });
       return res.json({ success: true, count: hydrated.length, data: hydrated });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      console.error('[PublicJobs]', err?.message);
+      return res.status(500).json({ error: 'जॉब सूची लोड करने में त्रुटि हुई।' });
+    }
+  });
+
+  // Official SETU Company direct job post
+
+  // Admin Edit Job Post (fix typos/fees/dates/terms cleanly without deleting!)
+  app.put('/api/admin/jobs/:id', requireAuth, requireRole('ADMIN'), async (req, res) => {
+    try {
+      const jobId = req.params.id;
+      const b = req.body || {};
+      const patch = {};
+      if (typeof b.title === 'string' && b.title.trim().length >= 3) patch.title = asStr(b.title.trim(), 140);
+      if (typeof b.description === 'string') {
+        const d = asStr(b.description.trim(), 1200);
+        patch.description = d;
+        patch.assignmentScope = d;
+      }
+      if (typeof b.city === 'string') patch.city = asStr(b.city.trim(), 80);
+      if (typeof b.state === 'string') patch.state = asStr(b.state.trim(), 80);
+      if (typeof b.sector === 'string') patch.sector = asStr(b.sector.trim(), 80);
+      if (typeof b.qualificationRequired === 'string') patch.qualificationRequired = asStr(b.qualificationRequired.trim(), 140);
+      if (typeof b.taDaPolicy === 'string') patch.taDaPolicy = asStr(b.taDaPolicy.trim(), 180);
+      if (typeof b.paymentTerms === 'string') patch.paymentTerms = asStr(b.paymentTerms.trim(), 140);
+      if (typeof b.startDate === 'string') patch.startDate = asStr(b.startDate.trim(), 20);
+      if (typeof b.endDate === 'string') patch.endDate = asStr(b.endDate.trim(), 20);
+      if (b.assessmentFee !== undefined) {
+        const fee = Number(b.assessmentFee);
+        if (Number.isFinite(fee) && fee >= 0) patch.assessmentFee = Math.round(fee);
+      }
+      if (b.durationDays !== undefined) {
+        const days = Number(b.durationDays);
+        if (Number.isFinite(days) && days >= 0) patch.durationDays = Math.round(days);
+      }
+      if (b.minExperienceYears !== undefined) {
+        const yrs = Number(b.minExperienceYears);
+        if (Number.isFinite(yrs) && yrs >= 0) patch.minExperienceYears = Math.min(50, Math.round(yrs));
+      }
+      if (b.travelRequired !== undefined) patch.travelRequired = Boolean(b.travelRequired);
+      if (b.accommodationProvided !== undefined) patch.accommodationProvided = Boolean(b.accommodationProvided);
+      if (Object.keys(patch).length === 0) {
+        return res.status(400).json({ error: 'अपडेट के लिए कोई वैध फ़ील्ड नहीं भेजा गया।' });
+      }
+      patch.updatedAt = new Date();
+      if (getDbStatus().isMongoConnected && models.JobPost) {
+        const job = await models.JobPost.findOneAndUpdate(buildIdQuery(jobId), { $set: patch }, { new: true }).lean();
+        if (!job) return res.status(404).json({ error: 'जॉब पोस्ट नहीं मिली।' });
+        await recordAdminAudit(req.user, 'JOB_EDITED', 'JOB', job.customId || jobId, { fields: Object.keys(patch) }).catch(() => {});
+        return res.json({ success: true, job: { ...job, id: job.customId || job._id.toString() } });
+      }
+      const localData = readLocalDb();
+      const idx = (localData.jobPosts || []).findIndex((x) => x.id === jobId || x.customId === jobId);
+      if (idx < 0) return res.status(404).json({ error: 'जॉब पोस्ट नहीं मिली।' });
+      localData.jobPosts[idx] = { ...localData.jobPosts[idx], ...patch, updatedAt: new Date().toISOString() };
+      writeLocalDb(localData);
+      return res.json({ success: true, job: { ...localData.jobPosts[idx], id: localData.jobPosts[idx].customId || localData.jobPosts[idx].id } });
+    } catch (err) {
+      console.error('[AdminJobEdit]', err?.message);
+      return res.status(500).json({ error: 'जॉब अपडेट करने में त्रुटि हुई।' });
+    }
+  });
+
+  // Admin Delete Job Post (removes test/garbage jobs + linked bids)
+  app.delete('/api/admin/jobs/:id', requireAuth, requireRole('ADMIN'), async (req, res) => {
+    try {
+      const jobId = req.params.id;
+      if (getDbStatus().isMongoConnected && models.JobPost) {
+        const deleted = await models.JobPost.findOneAndDelete(buildIdQuery(jobId));
+        if (!deleted) return res.status(404).json({ error: 'जॉब पोस्ट नहीं मिली।' });
+        const canonicalId = deleted.customId || deleted._id.toString();
+        await Promise.all([
+          models.Bid ? models.Bid.deleteMany({ jobPostId: canonicalId }).catch(() => {}) : Promise.resolve(),
+          recordAdminAudit(req.user, 'JOB_DELETED', 'JOB', canonicalId, { title: deleted.title }).catch(() => {}),
+        ]);
+        return res.json({ success: true, message: 'जॉब पोस्ट सफलतापूर्वक हटाई गई।', deletedId: canonicalId });
+      }
+      const localData = readLocalDb();
+      const target = (localData.jobPosts || []).find((x) => x.id === jobId || x.customId === jobId);
+      if (!target) return res.status(404).json({ error: 'जॉब पोस्ट नहीं मिली।' });
+      const canonicalId = target.customId || target.id || jobId;
+      localData.jobPosts = (localData.jobPosts || []).filter((x) => x.id !== jobId && x.customId !== jobId);
+      localData.bids = (localData.bids || []).filter((b) => b.jobPostId !== canonicalId);
+      writeLocalDb(localData);
+      return res.json({ success: true, message: 'जॉब पोस्ट सफलतापूर्वक हटाई गई।', deletedId: canonicalId });
+    } catch (err) {
+      console.error('[AdminJobDelete]', err?.message);
+      return res.status(500).json({ error: 'जॉब हटाने में त्रुटि हुई।' });
     }
   });
 

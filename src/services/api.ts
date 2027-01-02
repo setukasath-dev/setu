@@ -1962,6 +1962,48 @@ export const ApiService = {
     });
   },
 
+  updateAdminJob: async (jobId: string, payload: Record<string, any>) => {
+    return ApiService.requestJson(`/admin/jobs/${encodeURIComponent(jobId)}`, {
+      method: 'PUT',
+      headers: ApiService.getHeaders(),
+      body: JSON.stringify(payload),
+    }, 15000);
+  },
+
+  deleteAdminJob: async (jobId: string) => {
+    return ApiService.requestJson(`/admin/jobs/${encodeURIComponent(jobId)}`, {
+      method: 'DELETE',
+      headers: ApiService.getHeaders(),
+    }, 15000);
+  },
+
+  downloadAssessorApplicantsCsv: async (filters?: { jobId?: string; status?: string }) => {
+    const q = new URLSearchParams();
+    if (filters?.jobId && filters.jobId !== 'ALL') q.set('jobId', filters.jobId);
+    if (filters?.status && filters.status !== 'ALL') q.set('status', filters.status);
+    const qs = q.toString() ? `?${q.toString()}` : '';
+    const resp = await fetch(`${API_BASE_URL}/admin/assessor/assignments/export${qs}`, {
+      headers: ApiService.getHeaders(),
+    });
+    if (!resp.ok) {
+      const j = await resp.json().catch(() => ({}));
+      return { success: false, error: j?.error || `Export failed (HTTP ${resp.status})` };
+    }
+    const csvBlob = await resp.blob();
+    const filename = `setu-assessor-applicants-${new Date().toISOString().slice(0, 10)}.csv`;
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      const url = URL.createObjectURL(csvBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    return { success: true, filename };
+  },
+
   createJobPost: async (payload: any) => {
     return ApiService.requestJson('/jobs', {
       method: 'POST',
