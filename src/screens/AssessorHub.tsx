@@ -30,8 +30,11 @@ import {
   cleanMaskedId,
   computeProfileCompletion,
   displayAssessorName,
+  displayCityLabel,
+  cleanNotificationLine,
   evaluateAssessorJobMatch,
   fmtInr,
+  formatDegreeLabel,
   getAssessorPalette,
   isAssessorJob,
   isHiLang,
@@ -125,8 +128,11 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
   const [togglingAvail, setTogglingAvail] = useState(false);
+  const loadInFlightRef = React.useRef(false);
 
   const loadAll = useCallback(async (isPull = false, silent = false) => {
+    if (!ApiService.getAuthToken() || loadInFlightRef.current) return;
+    loadInFlightRef.current = true;
     if (isPull) setRefreshing(true);
     else if (!silent) setLoading(true);
     if (!silent) setErrorMsg('');
@@ -152,6 +158,7 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
         setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       }
     } finally {
+      loadInFlightRef.current = false;
       if (!silent) setLoading(false);
       setRefreshing(false);
     }
@@ -183,6 +190,13 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
   }, [loadAll]);
 
   const handleToggleAvailability = async (val: boolean) => {
+    if (!profile.verified && profile.kycStatus === 'REJECTED') {
+      showAppAlert(
+        t('KYC आवश्यक', 'KYC Required', 'KYC Zaroori'),
+        t('अस्वीकृत KYC में आप उपलब्ध नहीं दिख सकते। कृपया पहले पुनः आवेदन करें।', 'You cannot appear available while KYC is rejected. Please re-apply first.', 'KYC reject hai — pehle dobara apply karein.')
+      );
+      return;
+    }
     setTogglingAvail(true);
     const prev = profile.available;
     setProfile((p) => ({ ...p, available: val }));
@@ -347,7 +361,7 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
               <Text style={s.errText}>
                 {t(
                   'KYC अस्वीकृत — सुधार करके दोबारा आवेदन करें।',
-                  'KYC Rejected — update details & re-apply.',
+                  'KYC Rejected — update details & reapply.',
                   'KYC Rejected — fix karke dobara apply karein.'
                 )}
               </Text>
@@ -390,13 +404,13 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
                 {Boolean(profile.qualification) && (
                   <View style={s.metaChip}>
                     <SetuIcon name="award" size={11} color={P.indigo} />
-                    <Text style={s.metaChipText} numberOfLines={1}>{profile.qualification.toUpperCase()}</Text>
+                    <Text style={s.metaChipText} numberOfLines={1}>{formatDegreeLabel(profile.qualification)}</Text>
                   </View>
                 )}
                 {Boolean(profile.city) && (
                   <View style={s.metaChip}>
                     <SetuIcon name="map-pin" size={11} color={P.textMuted} />
-                    <Text style={s.metaChipText} numberOfLines={1}>{profile.city}</Text>
+                    <Text style={s.metaChipText} numberOfLines={1}>{displayCityLabel(profile.city, isHi)}</Text>
                   </View>
                 )}
                 <View style={s.metaChip}>
@@ -425,14 +439,23 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
               </View>
             </View>
             <View style={s.availBox}>
-              <Text style={s.availLabel}>{profile.available ? t('उपलब्ध', 'Available', 'Available') : t('व्यस्त', 'Busy', 'Busy')}</Text>
-              <Switch
-                value={profile.available}
-                disabled={togglingAvail}
-                onValueChange={(v) => void handleToggleAvailability(v)}
-                trackColor={{ false: '#64748B', true: '#6366F1' }}
-                thumbColor={profile.available ? '#FFFFFF' : '#CBD5E1'}
-              />
+              {(() => {
+                const blocked = !profile.verified && profile.kycStatus === 'REJECTED';
+                return (
+                  <>
+                    <Text style={s.availLabel}>
+                      {blocked ? t('रुका हुआ', 'Paused', 'Paused') : profile.available ? t('उपलब्ध', 'Available', 'Available') : t('व्यस्त', 'Busy', 'Busy')}
+                    </Text>
+                    <Switch
+                      value={!blocked && profile.available}
+                      disabled={togglingAvail || blocked}
+                      onValueChange={(v) => void handleToggleAvailability(v)}
+                      trackColor={{ false: '#64748B', true: '#6366F1' }}
+                      thumbColor={!blocked && profile.available ? '#FFFFFF' : '#CBD5E1'}
+                    />
+                  </>
+                );
+              })()}
             </View>
           </View>
 
@@ -567,8 +590,8 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
               <View key={n.id || i} style={s.notifRow}>
                 <SetuIcon name="bell" size={14} color={P.indigo} />
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={s.rowTitle} numberOfLines={1}>{n.title}</Text>
-                  {Boolean(n.message) && <Text style={s.rowSub} numberOfLines={1}>{n.message}</Text>}
+                  <Text style={s.rowTitle} numberOfLines={1}>{cleanNotificationLine(n.title)}</Text>
+                  {Boolean(n.message) && <Text style={s.rowSub} numberOfLines={1}>{cleanNotificationLine(n.message)}</Text>}
                 </View>
               </View>
             ))}
@@ -600,7 +623,7 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
                   style={[s.sideItem, active && s.sideItemActive]}
                   onPress={() => setTab(item.id)}
                 >
-                  <SetuIcon name={item.icon} size={17} color={active ? '#FFFFFF' : '#94A3B8'} />
+                  <SetuIcon name={item.icon} size={17} color={active ? (P.isDark ? '#FFFFFF' : '#4F46E5') : P.textMuted} />
                   <Text style={[s.sideLabel, active && s.sideLabelActive]}>{item.label}</Text>
                   {Boolean(item.badge) && (
                     <View style={[s.navBadge, active && { backgroundColor: '#4F46E5' }]}>
@@ -613,7 +636,7 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
           </View>
           {onOpenAiHelper && (
             <TouchableOpacity style={s.sideAiBtn} onPress={() => onOpenAiHelper('')}>
-              <SetuIcon name="sparkles" size={15} color="#A5B4FC" />
+              <SetuIcon name="sparkles" size={15} color={P.isDark ? '#A5B4FC' : '#4F46E5'} />
               <Text style={s.sideAiText}>{t('SETU सहायक', 'SETU Assistant', 'SETU AI')}</Text>
             </TouchableOpacity>
           )}
@@ -665,28 +688,37 @@ export const AssessorHub: React.FC<AssessorHubProps> = ({
 
 function makeStyles(P: AssessorPalette) {
   return StyleSheet.create({
-    shell: { flex: 1, backgroundColor: P.bg },
-    shellDesktop: { flexDirection: 'row' },
+    shell: { flex: 1, width: '100%', backgroundColor: P.bg },
+    shellDesktop: { flexDirection: 'row', width: '100%' },
     sidebar: {
-      width: 228,
-      backgroundColor: '#0F172A',
+      width: 232,
+      backgroundColor: P.isDark ? '#0F172A' : '#FFFFFF',
       padding: 16,
-      gap: 20,
+      gap: 18,
       borderRightWidth: 1,
-      borderRightColor: '#1E293B',
+      borderRightColor: P.border,
+      ...(Platform.OS === 'web'
+        ? ({
+            position: 'sticky',
+            top: 52,
+            height: 'calc(100dvh - 52px)',
+            alignSelf: 'flex-start',
+            overflowY: 'auto',
+          } as any)
+        : {}),
     },
     brandBox: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
     brandMark: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#4F46E5', alignItems: 'center', justifyContent: 'center' },
-    brandTitle: { fontSize: 16, fontWeight: '900', color: '#FFFFFF', letterSpacing: 0.4 },
-    brandSub: { fontSize: 11, fontWeight: '600', color: '#94A3B8' },
+    brandTitle: { fontSize: 16, fontWeight: '900', color: P.navy, letterSpacing: 0.4 },
+    brandSub: { fontSize: 11, fontWeight: '600', color: P.textMuted },
     sideItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, paddingHorizontal: 12, borderRadius: 10 },
-    sideItemActive: { backgroundColor: '#1E293B' },
-    sideLabel: { flex: 1, fontSize: 13, fontWeight: '700', color: '#94A3B8' },
-    sideLabelActive: { color: '#FFFFFF' },
-    navBadge: { backgroundColor: '#334155', minWidth: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
+    sideItemActive: { backgroundColor: P.isDark ? '#1E293B' : '#EEF2FF' },
+    sideLabel: { flex: 1, fontSize: 13, fontWeight: '700', color: P.textMuted },
+    sideLabelActive: { color: P.isDark ? '#FFFFFF' : '#4F46E5' },
+    navBadge: { backgroundColor: P.isDark ? '#334155' : '#CBD5E1', minWidth: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
     navBadgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
-    sideAiBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: 'rgba(79,70,229,0.22)', borderWidth: 1, borderColor: 'rgba(165,180,252,0.35)', borderRadius: 10, paddingVertical: 10 },
-    sideAiText: { color: '#E0E7FF', fontSize: 12, fontWeight: '800' },
+    sideAiBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: P.indigoSoft, borderWidth: 1, borderColor: P.indigoBorder, borderRadius: 10, paddingVertical: 11 },
+    sideAiText: { color: P.indigo, fontSize: 12, fontWeight: '800' },
     content: { padding: 14 },
     inner: { width: '100%', maxWidth: 1080, alignSelf: 'center', gap: 12 },
     pageHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
@@ -695,8 +727,8 @@ function makeStyles(P: AssessorPalette) {
     heroCard: { backgroundColor: P.white, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: P.border, gap: 12 },
     heroTop: { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' },
     avatarImg: { width: 48, height: 48, borderRadius: 12, borderWidth: 1, borderColor: P.border },
-    avatarBox: { width: 48, height: 48, borderRadius: 12, backgroundColor: P.isDark ? '#334155' : '#0F172A', alignItems: 'center', justifyContent: 'center' },
-    avatarLetter: { color: '#FFFFFF', fontSize: 18, fontWeight: '900' },
+    avatarBox: { width: 48, height: 48, borderRadius: 12, backgroundColor: P.isDark ? '#334155' : '#EEF2FF', borderWidth: P.isDark ? 0 : 1, borderColor: P.indigoBorder, alignItems: 'center', justifyContent: 'center' },
+    avatarLetter: { color: P.isDark ? '#FFFFFF' : '#4F46E5', fontSize: 18, fontWeight: '900' },
     heroName: { fontSize: 16, fontWeight: '900', color: P.navy },
     heroSub: { fontSize: 12, color: P.textMuted, marginTop: 2 },
     metaPillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 5 },
@@ -741,8 +773,17 @@ function makeStyles(P: AssessorPalette) {
       backgroundColor: P.white,
       borderTopWidth: 1,
       borderTopColor: P.border,
-      paddingVertical: 8,
+      paddingVertical: 9,
       paddingHorizontal: 4,
+      ...(Platform.OS === 'web'
+        ? ({
+            position: 'fixed',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            zIndex: 45,
+          } as any)
+        : {}),
     },
     bottomItem: { flex: 1, alignItems: 'center', gap: 2 },
     bottomIconWrap: { position: 'relative' },

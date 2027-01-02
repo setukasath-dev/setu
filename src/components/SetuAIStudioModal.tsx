@@ -1853,16 +1853,47 @@ ${itemsText || '• साइट विज़िट पर तय किया �
                   : pickLang(language, 'क्या बनवाना या जानना है?', 'What are we building today?', 'Aaj kya banwana hai?')}
               </Text>
               <Text style={styles.welcomeSub}>
-                {pickLang(
-                  language,
-                  'लिखें, बोलें, या + से कमरे की फोटो भेजकर तुरंत डिज़ाइन व खर्च देखें।',
-                  'Type, speak, or attach a room photo via + for instant help, edits & 3D.',
-                  'Likhein, bolein ya + se photo bhejkar turant design aur kharch dekhein.'
-                )}
+                {actorRole === 'PARTNER' && String(currentUser?.category || '').toLowerCase() === 'audit_assessment'
+                  ? pickLang(
+                      language,
+                      'असेसमेंट, जॉब पात्रता, रिपोर्ट सारांश, KYC या TA/DA के बारे में पूछें।',
+                      'Ask about audit eligibility, report drafts, KYC verification, or TA/DA policies.',
+                      'Eligibility, report draft, KYC ya TA/DA ke baare mein poochein.'
+                    )
+                  : pickLang(
+                      language,
+                      'लिखें, बोलें, या + से कमरे की फोटो भेजकर तुरंत डिज़ाइन व खर्च देखें।',
+                      'Type, speak, or attach a room photo via + for instant help, edits & 3D.',
+                      'Likhein, bolein ya + se photo bhejkar turant design aur kharch dekhein.'
+                    )}
               </Text>
 
               <View style={styles.starterStack}>
-                {(actorRole === 'PARTNER'
+                {(actorRole === 'PARTNER' && String(currentUser?.category || '').toLowerCase() === 'audit_assessment'
+                  ? [
+                      {
+                        icon: '📝',
+                        text: pickLang(language, 'ऑडिट रिपोर्ट सारांश लिखें', 'Draft audit report summary', 'Audit report draft karein'),
+                        prompt: isEn
+                          ? 'Help me write a concise, professional field audit report summary template.'
+                          : 'एक संक्षिप्त और प्रोफेशनल फील्ड ऑडिट रिपोर्ट सारांश टेम्पलेट बनाओ।',
+                      },
+                      {
+                        icon: '✅',
+                        text: pickLang(language, 'KYC और दस्तावेज़ नियम', 'KYC & document checklist', 'KYC checklist batao'),
+                        prompt: isEn
+                          ? 'What documents are best for completing Specialist / Assessor KYC on SETU?'
+                          : 'SETU असेसर/स्पेशलिस्ट KYC पूरा करने के लिए कौन से दस्तावेज़ चाहिए?',
+                      },
+                      {
+                        icon: '🧾',
+                        text: pickLang(language, 'TA/DA दावा कैसे करें?', 'How to submit TA/DA claim', 'TA/DA claim guide'),
+                        prompt: isEn
+                          ? 'How should I document and submit a TA/DA reimbursement claim for an audit assignment?'
+                          : 'ऑडिट असाइनमेंट के लिए TA/DA दावा कैसे दर्ज करें?',
+                      },
+                    ]
+                  : actorRole === 'PARTNER'
                   ? [
                       {
                         icon: '📋',

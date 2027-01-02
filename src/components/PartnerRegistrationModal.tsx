@@ -256,11 +256,16 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
   const [confirmBankAccount, setConfirmBankAccount] = useState(initialMatchedDraft?.confirmBankAccount || '');
   const [tradeLicenseUrl, setTradeLicenseUrl] = useState(initialMatchedDraft?.tradeLicenseUrl || '');
   const [avatarUrl, setAvatarUrl] = useState(initialMatchedDraft?.avatarUrl || '');
-  const [selectedMainCatId, setSelectedMainCatId] = useState<string>(
-    initialMatchedDraft?.selectedMainCatId && visibleKarigarCategories.some((c) => c.id === initialMatchedDraft.selectedMainCatId)
-      ? initialMatchedDraft.selectedMainCatId
-      : (visibleKarigarCategories[0] || SERVICE_CATEGORIES[0]).id
-  );
+  const [selectedMainCatId, setSelectedMainCatId] = useState<string>(() => {
+    if (initialMatchedDraft?.selectedMainCatId && visibleKarigarCategories.some((c) => c.id === initialMatchedDraft.selectedMainCatId)) {
+      return initialMatchedDraft.selectedMainCatId;
+    }
+    const prefCat = String((prefillUser as any)?.category || '').toLowerCase();
+    if (prefCat && visibleKarigarCategories.some((c) => c.id.toLowerCase() === prefCat)) {
+      return visibleKarigarCategories.find((c) => c.id.toLowerCase() === prefCat)!.id;
+    }
+    return (visibleKarigarCategories[0] || SERVICE_CATEGORIES[0]).id;
+  });
   const [selectedSubCatId, setSelectedSubCatId] = useState<string>(
     initialMatchedDraft?.selectedSubCatId || (visibleKarigarCategories[0] || SERVICE_CATEGORIES[0]).subcategories[0].id
   );
@@ -732,21 +737,34 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
     onClose();
   }, [onClose]);
 
+  const initialBaselineRef = useRef({
+    fullName: (initialMatchedDraft?.fullName || prefillUser?.name || '').trim(),
+    phone: (initialMatchedDraft?.phone || prefillUser?.phone || '').trim(),
+    city: (initialMatchedDraft?.city || '').trim(),
+    locality: (initialMatchedDraft?.locality || '').trim(),
+    qualification: (initialMatchedDraft?.qualification || '').trim(),
+    projects: (initialMatchedDraft?.projects || '').trim(),
+    resumeUrl: initialMatchedDraft?.resumeUrl || '',
+    panDocUrl: initialMatchedDraft?.panDocUrl || '',
+    degreeMarksheetUrl: initialMatchedDraft?.degreeMarksheetUrl || '',
+  });
+
   const handleManualClose = useCallback(() => {
+    const b = initialBaselineRef.current;
     const hasEdits =
       !submittedSuccessInfo &&
       Boolean(
-        fullName.trim() ||
-          phone.trim() ||
-          city.trim() ||
-          locality.trim() ||
-          qualification.trim() ||
-          projects.trim() ||
+        (fullName.trim() && fullName.trim() !== b.fullName) ||
+          (phone.trim() && phone.trim() !== b.phone) ||
+          city.trim() !== b.city ||
+          locality.trim() !== b.locality ||
+          qualification.trim() !== b.qualification ||
+          projects.trim() !== b.projects ||
           aadhaarNumber.trim() ||
           panNumber.trim() ||
-          resumeUrl ||
-          panDocUrl ||
-          degreeMarksheetUrl
+          resumeUrl !== b.resumeUrl ||
+          panDocUrl !== b.panDocUrl ||
+          degreeMarksheetUrl !== b.degreeMarksheetUrl
       );
     if (hasEdits) {
       showAppAlert(
@@ -1711,7 +1729,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
           </>
           )}
 
-          <ScrollView ref={scrollViewRef} style={styles.body} contentContainerStyle={{ paddingBottom: 32 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <ScrollView ref={scrollViewRef} style={styles.body} contentContainerStyle={{ paddingBottom: 96 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             {submittedSuccessInfo ? (
               <View style={{ paddingVertical: 28, paddingHorizontal: 14, alignItems: 'center', gap: 14 }}>
                 <View style={{ width: 68, height: 68, borderRadius: 34, backgroundColor: '#DCFCE7', alignItems: 'center', justifyContent: 'center' }}>
@@ -1818,7 +1836,7 @@ export const PartnerRegistrationModal: React.FC<PartnerRegistrationModalProps> =
                   {fieldErrors.fullName ? <Text style={styles.inlineErrorText}>{fieldErrors.fullName}</Text> : null}
 
                   <Text style={[styles.label, { color: themeColors.text }]}>
-                    {pickLang(language, 'मोबाइल नंबर (WhatsApp/OTP)', 'Mobile Number (WhatsApp/OTP)', 'Mobile Number (WhatsApp/OTP)')}<Text style={styles.reqStar}> *</Text>
+                    {pickLang(language, 'मोबाइल नंबर (WhatsApp / संपर्क)', 'Mobile Number (WhatsApp / Contact)', 'Mobile Number (WhatsApp / Contact)')}<Text style={styles.reqStar}> *</Text>
                   </Text>
                   <View style={[styles.phoneBox, { backgroundColor: themeColors.inputBg, borderColor: themeColors.inputBorder }, Boolean(fieldErrors.phone) && styles.inputError]}>
                     <Text style={[styles.prefix, { color: themeColors.text }]}>+91</Text>
@@ -3748,7 +3766,11 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   closeBtn: {
-    padding: 4,
+    padding: 9,
+    minWidth: 38,
+    minHeight: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   typeToggleRow: {
     flexDirection: 'row',

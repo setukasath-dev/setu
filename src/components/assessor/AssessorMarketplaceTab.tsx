@@ -177,33 +177,37 @@ export const AssessorMarketplaceTab: React.FC<AssessorMarketplaceTabProps> = ({
               placeholderTextColor={P.textMuted}
             />
           </View>
-          <TouchableOpacity style={[s.iconBtn, showFilters && s.iconBtnActive]} onPress={() => setShowFilters((p) => !p)}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('फ़िल्टर', 'Toggle filters', 'Filters')} style={[s.iconBtn, showFilters && s.iconBtnActive]} onPress={() => setShowFilters((p) => !p)}>
             <SetuIcon name="sliders" size={16} color={showFilters ? '#FFFFFF' : P.navy} />
           </TouchableOpacity>
-          <TouchableOpacity style={s.iconBtn} onPress={() => void onRefresh()}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('रिफ्रेश', 'Refresh jobs', 'Refresh')} style={s.iconBtn} onPress={() => void onRefresh()}>
             <SetuIcon name="refresh" size={16} color={P.navy} />
           </TouchableOpacity>
         </View>
 
-        <View style={s.chipWrap}>
-          <TouchableOpacity style={[s.chip, scopeTab === 'ELIGIBLE' && s.chipActive]} onPress={() => setScopeTab('ELIGIBLE')}>
-            <Text style={[s.chipText, scopeTab === 'ELIGIBLE' && s.chipTextActive]}>{t('पात्र', 'Eligible', 'Eligible')}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[s.chip, scopeTab === 'ALL' && s.chipActive]} onPress={() => setScopeTab('ALL')}>
-            <Text style={[s.chipText, scopeTab === 'ALL' && s.chipTextActive]}>{t('सभी', 'All', 'All')}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[s.chip, scopeTab === 'SAVED' && s.chipActive]} onPress={() => setScopeTab('SAVED')}>
-            <Text style={[s.chipText, scopeTab === 'SAVED' && s.chipTextActive]}>
-              {t('सहेजे गए', 'Saved', 'Saved')} ({savedSet.size})
-            </Text>
-          </TouchableOpacity>
-          {(['ALL', 'DISTRICT', 'STATE', 'PAN_INDIA', 'REMOTE'] as const).map((wm) => (
-            <TouchableOpacity key={wm} style={[s.chip, workModeFilter === wm && s.chipNavy]} onPress={() => setWorkModeFilter(wm)}>
-              <Text style={[s.chipText, workModeFilter === wm && s.chipTextActive]}>
-                {wm === 'ALL' ? t('सभी मोड', 'All Modes', 'All Modes') : workModeLabel(wm, isHi)}
+        <View style={{ gap: 6 }}>
+          <View style={s.chipWrap}>
+            <TouchableOpacity style={[s.chip, scopeTab === 'ELIGIBLE' && s.chipActive]} onPress={() => setScopeTab('ELIGIBLE')}>
+              <Text style={[s.chipText, scopeTab === 'ELIGIBLE' && s.chipTextActive]}>{t('पात्र', 'Eligible', 'Eligible')}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[s.chip, scopeTab === 'ALL' && s.chipActive]} onPress={() => setScopeTab('ALL')}>
+              <Text style={[s.chipText, scopeTab === 'ALL' && s.chipTextActive]}>{t('सभी', 'All', 'All')} ({assessorJobs.length})</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[s.chip, scopeTab === 'SAVED' && s.chipActive]} onPress={() => setScopeTab('SAVED')}>
+              <Text style={[s.chipText, scopeTab === 'SAVED' && s.chipTextActive]}>
+                {t('सहेजे गए', 'Saved', 'Saved')} ({savedSet.size})
               </Text>
             </TouchableOpacity>
-          ))}
+          </View>
+          <View style={[s.chipWrap, { paddingTop: 6, borderTopWidth: 1, borderTopColor: P.border }]}>
+            {(['ALL', 'DISTRICT', 'STATE', 'PAN_INDIA', 'REMOTE'] as const).map((wm) => (
+              <TouchableOpacity key={wm} style={[s.chip, workModeFilter === wm && s.chipMode]} onPress={() => setWorkModeFilter(wm)}>
+                <Text style={[s.chipText, workModeFilter === wm && s.chipModeText]}>
+                  {wm === 'ALL' ? t('सभी मोड', 'All Modes', 'All Modes') : workModeLabel(wm, isHi)}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
 
         {showFilters && (
@@ -213,9 +217,18 @@ export const AssessorMarketplaceTab: React.FC<AssessorMarketplaceTabProps> = ({
               <TextInput style={[s.input, { flex: 1, minWidth: 120 }]} value={qualFilter} onChangeText={setQualFilter} placeholder={t('योग्यता', 'Qualification', 'Qualification')} placeholderTextColor={P.textMuted} />
             </View>
             <View style={s.row2}>
-              <TextInput style={[s.input, { flex: 1, minWidth: 95 }]} value={maxExpFilter} onChangeText={(v) => setMaxExpFilter(v.replace(/\D/g, ''))} keyboardType="numeric" placeholder={t('अधिकतम अनुभव', 'Max exp yrs', 'Max exp')} placeholderTextColor={P.textMuted} />
-              <TextInput style={[s.input, { flex: 1, minWidth: 95 }]} value={minFeeFilter} onChangeText={(v) => setMinFeeFilter(v.replace(/\D/g, ''))} keyboardType="numeric" placeholder={t('न्यूनतम ₹', 'Min fee ₹', 'Min ₹')} placeholderTextColor={P.textMuted} />
-              <TextInput style={[s.input, { flex: 1, minWidth: 110 }]} value={dateFromFilter} onChangeText={setDateFromFilter} placeholder="YYYY-MM-DD" placeholderTextColor={P.textMuted} />
+              <View style={{ flex: 1, minWidth: 95, gap: 3 }}>
+                <Text style={s.filterLabel}>{t('अधिकतम अनुभव', 'Max req. exp (yrs)', 'Max exp')}</Text>
+                <TextInput style={s.input} value={maxExpFilter} onChangeText={(v) => setMaxExpFilter(v.replace(/\D/g, ''))} keyboardType="numeric" placeholder="e.g. 5" placeholderTextColor={P.textMuted} />
+              </View>
+              <View style={{ flex: 1, minWidth: 95, gap: 3 }}>
+                <Text style={s.filterLabel}>{t('न्यूनतम शुल्क ₹', 'Min fee ₹', 'Min ₹')}</Text>
+                <TextInput style={s.input} value={minFeeFilter} onChangeText={(v) => setMinFeeFilter(v.replace(/\D/g, ''))} keyboardType="numeric" placeholder="e.g. 1000" placeholderTextColor={P.textMuted} />
+              </View>
+              <View style={{ flex: 1, minWidth: 118, gap: 3 }}>
+                <Text style={s.filterLabel}>{t('प्रारंभ तिथि से', 'Starts after', 'Start date')}</Text>
+                <TextInput style={s.input} value={dateFromFilter} onChangeText={setDateFromFilter} placeholder="YYYY-MM-DD" placeholderTextColor={P.textMuted} />
+              </View>
             </View>
             <Text style={s.filterLabel}>{t('सेक्टर', 'Sector', 'Sector')}</Text>
             <View style={s.chipWrap}>
@@ -257,6 +270,25 @@ export const AssessorMarketplaceTab: React.FC<AssessorMarketplaceTabProps> = ({
               ? t('अभी कोई अवसर सहेजा नहीं गया है।', 'Bookmark assignments to review them here later.', 'Abhi koi job saved nahi hai.')
               : t('फ़िल्टर बदलकर पुनः देखें। नए अवसर स्वतः दिखेंगे।', 'Adjust filters to broaden results. New approved audits appear automatically.', 'Filters badal kar dekhein.')}
           </Text>
+          {(scopeTab !== 'ALL' || workModeFilter !== 'ALL' || search.trim() || locationFilter.trim() || qualFilter.trim() || sectorFilter !== 'ALL' || typeFilter !== 'ALL' || maxExpFilter || minFeeFilter || dateFromFilter) && (
+            <TouchableOpacity
+              style={s.secondaryBtn}
+              onPress={() => {
+                setScopeTab('ALL');
+                setWorkModeFilter('ALL');
+                setSearch('');
+                setLocationFilter('');
+                setQualFilter('');
+                setSectorFilter('ALL');
+                setTypeFilter('ALL');
+                setMaxExpFilter('');
+                setMinFeeFilter('');
+                setDateFromFilter('');
+              }}
+            >
+              <Text style={s.secondaryBtnText}>{t('सभी फ़िल्टर हटाएँ', 'Reset filters', 'Reset filters')}</Text>
+            </TouchableOpacity>
+          )}
         </View>
       ) : (
         filtered.map(({ job, match, existing, conflict, isSaved }) => {
@@ -274,9 +306,11 @@ export const AssessorMarketplaceTab: React.FC<AssessorMarketplaceTabProps> = ({
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <View style={[s.matchBadge, { backgroundColor: match.eligible ? P.successBg : P.warningBg }]}>
-                    <Text style={[s.matchText, { color: match.eligible ? P.success : P.warning }]}>{match.score}%</Text>
+                    <Text style={[s.matchText, { color: match.eligible ? P.success : P.warning }]}>{match.score}% {t('मेल', 'Match', 'Match')}</Text>
                   </View>
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={isSaved ? t('सहेजे से हटाएँ', 'Remove bookmark', 'Unsave') : t('सहेजें', 'Bookmark job', 'Save')}
                     style={[s.saveBtn, isSaved && { backgroundColor: P.indigoSoft, borderColor: P.indigoBorder }]}
                     disabled={savingJobId === job.id}
                     onPress={() => void handleToggleSaved(job.id)}
@@ -296,7 +330,7 @@ export const AssessorMarketplaceTab: React.FC<AssessorMarketplaceTabProps> = ({
                   <Text style={s.discVal}>{[job.locality, job.city, job.state].filter(Boolean).join(', ') || t('भारत', 'India', 'India')}</Text>
                 </View>
                 <View style={s.discItem}>
-                  <Text style={s.discLabel}>{t('तिथियाँ', 'Dates', 'Dates')}</Text>
+                  <Text style={s.discLabel}>{job.startDate ? t('तिथियाँ', 'Dates', 'Dates') : t('अवधि', 'Duration', 'Duration')}</Text>
                   <Text style={s.discVal}>{job.startDate ? `${job.startDate}${job.endDate ? ` - ${job.endDate}` : ''}` : (job.durationDays ? `${job.durationDays} ${t('दिन', 'days', 'din')}` : t('लचीला', 'Flexible', 'Flexible'))}</Text>
                 </View>
                 <View style={s.discItem}>
@@ -305,19 +339,18 @@ export const AssessorMarketplaceTab: React.FC<AssessorMarketplaceTabProps> = ({
                 </View>
               </View>
 
-              <TouchableOpacity onPress={() => setExpandedJobId(isExpanded ? null : job.id)}>
-                <Text style={s.detailsToggle}>{isExpanded ? t('विवरण छिपाएँ ▲', 'Hide details ▲', 'Hide details ▲') : t('पूरा विवरण देखें ▼', 'View agency & full details ▼', 'Full details ▼')}</Text>
-              </TouchableOpacity>
-
               {isExpanded && (
                 <View style={s.detailsBox}>
                   <Text style={s.scopeText}>{job.assignmentScope || job.description}</Text>
-                  <Text style={s.detailLine}>{t('एजेंसी / क्लाइंट', 'Agency / Client', 'Agency')}: {job.posterCompany || job.customerName || 'SETU'}</Text>
                   <Text style={s.detailLine}>{t('यात्रा / आवास', 'Travel / Stay', 'Travel / Stay')}: {job.travelRequired ? t('आवश्यक', 'Required', 'Required') : t('स्थानीय', 'Local', 'Local')} • {job.accommodationProvided ? t('आवास सहित', 'Provided', 'Included') : t('स्वयं', 'Self', 'Self')}</Text>
                   <Text style={s.detailLine}>{t('भुगतान शर्तें', 'Payment Terms', 'Payment Terms')}: {job.paymentTerms || t('सत्यापन उपरांत', 'Post verification', 'Post verification')}</Text>
                   {Boolean(job.deadline || job.expiresAt) && <Text style={s.detailLine}>{t('अंतिम तिथि', 'Deadline', 'Deadline')}: {job.deadline || String(job.expiresAt).slice(0, 10)}</Text>}
                 </View>
               )}
+
+              <TouchableOpacity onPress={() => setExpandedJobId(isExpanded ? null : job.id)}>
+                <Text style={s.detailsToggle}>{isExpanded ? t('विवरण छिपाएँ ▲', 'Hide details ▲', 'Hide details ▲') : t('पूरा विवरण देखें ▼', 'View full details ▼', 'Full details ▼')}</Text>
+              </TouchableOpacity>
 
               <View style={s.reasonsBox}>
                 {match.reasons.map((r, i) => (
@@ -344,7 +377,9 @@ export const AssessorMarketplaceTab: React.FC<AssessorMarketplaceTabProps> = ({
               {existing ? (
                 <View style={s.appliedRow}>
                   <SetuIcon name="check-circle" size={16} color={P.indigo} />
-                  <Text style={s.appliedText}>{t('आवेदित', 'Applied', 'Applied')} ({existing.status.replace(/_/g, ' ')})</Text>
+                  <Text style={s.appliedText}>
+                    {existing.status === 'APPLIED' ? t('आवेदित', 'Applied', 'Applied') : existing.status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+                  </Text>
                 </View>
               ) : isOpenApply ? (
                 <View style={s.applyForm}>
@@ -383,7 +418,9 @@ function makeStyles(P: AssessorPalette) {
     chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     chip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1, borderColor: P.border, backgroundColor: P.bg },
     chipActive: { backgroundColor: '#4F46E5', borderColor: '#4F46E5' },
-    chipNavy: { backgroundColor: P.isDark ? '#334155' : '#0F172A', borderColor: P.isDark ? '#475569' : '#0F172A' },
+    chipMode: { backgroundColor: P.indigoSoft, borderColor: P.indigoBorder },
+    chipModeText: { color: P.indigo, fontWeight: '800' },
+    chipNavy: { backgroundColor: P.isDark ? '#334155' : '#EEF2FF', borderColor: P.indigoBorder },
     chipText: { fontSize: 12, fontWeight: '700', color: P.navy },
     chipTextActive: { color: '#FFFFFF' },
     filterGrid: { gap: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: P.border },

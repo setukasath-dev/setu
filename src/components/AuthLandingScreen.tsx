@@ -445,9 +445,9 @@ export const AuthLandingScreen: React.FC<AuthLandingScreenProps> = ({
         err?.code === 'auth/user-not-found'
           ? pickLang(
               language,
-              'इस ईमेल का पासवर्ड रीसेट उपलब्ध नहीं है — यदि आपने मोबाइल OTP से खाता बनाया था तो "मोबाइल OTP" टैब से तुरंत लॉगिन करें।',
-              'No Firebase password account found for this email. If you signed up via Mobile OTP, use the Mobile OTP tab to sign in instantly.',
-              'Is email ka Firebase reset record nahi mila. Agar aapne Mobile OTP se account banaya tha toh Mobile OTP tab se login karein.'
+              'इस ईमेल का पासवर्ड रीसेट उपलब्ध नहीं है — कृपया "Google से जारी रखें" चुनें या support@sutu.in पर संपर्क करें।',
+              'No password account found for this email. Please use Google Sign-In or contact support@sutu.in.',
+              'Is email ka reset record nahi mila. Google Sign-In try karein ya support@sutu.in par contact karein.'
             )
           : mapFirebaseErrorMessage(err, language);
       showAppAlert(

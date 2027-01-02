@@ -30,6 +30,9 @@ const UserSchema = new mongoose.Schema({
   idProofUrl: { type: String, default: '' },
   passwordHash: { type: String, default: '' },
   refreshTokenHash: { type: String, default: '' },
+  tokenVersion: { type: Number, default: 0 },
+  resetPasswordTokenHash: { type: String, default: '' },
+  resetPasswordExpiresAt: { type: Date, default: null },
   pushTokens: [
     {
       token: String,

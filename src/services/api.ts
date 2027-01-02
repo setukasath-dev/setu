@@ -350,6 +350,30 @@ export const ApiService = {
     });
   },
 
+  logoutSession: async () => {
+    return ApiService.requestJson('/auth/logout', {
+      method: 'POST',
+      headers: ApiService.getHeaders(),
+      body: JSON.stringify({}),
+    }, 8000);
+  },
+
+  forgotPassword: async (email: string) => {
+    return ApiService.requestJson('/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    }, 15000);
+  },
+
+  resetPassword: async (token: string, newPassword: string) => {
+    return ApiService.requestJson('/auth/reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, newPassword }),
+    }, 15000);
+  },
+
   // 1. Health check
   checkHealth: async () => {
     const data = await ApiService.requestJson('/health', {}, 8000);

@@ -185,10 +185,33 @@ function injectWebAnimationStyles() {
       100% { background-position: 200% 0; }
     }
     html, body, #root {
+      width: 100%;
+      max-width: 100%;
       overscroll-behavior-y: auto;
       scroll-behavior: smooth;
       background-color: var(--bg-canvas);
       color: var(--text-primary);
+    }
+    html.setu-dark, body.setu-dark {
+      color-scheme: dark;
+    }
+    html.setu-light, body.setu-light {
+      color-scheme: light;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    body.setu-dark ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.28);
+      border-radius: 999px;
+    }
+    body.setu-light ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.35);
+      border-radius: 999px;
     }
     * {
       -webkit-tap-highlight-color: transparent;

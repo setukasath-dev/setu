@@ -31,7 +31,9 @@ import {
   cleanMaskedId,
   computeProfileCompletion,
   displayAssessorName,
+  displayCityLabel,
   docTypeDisplay,
+  formatDegreeLabel,
   getAssessorPalette,
   isHiLang,
   statusMeta,
@@ -487,8 +489,8 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={s.heroName} numberOfLines={1}>{displayAssessorName(profile.name)}</Text>
             <Text style={s.itemSub} numberOfLines={2}>
-              {profile.qualification ? `${t('शिक्षा', 'Education', 'Education')}: ${profile.qualification}` : t('शिक्षा जोड़ें', 'Add your education', 'Degree jodein')}
-              {profile.city ? ` • ${profile.city}` : ''}
+              {profile.qualification ? `${t('शिक्षा', 'Education', 'Education')}: ${formatDegreeLabel(profile.qualification)}` : t('शिक्षा जोड़ें', 'Add your education', 'Degree jodein')}
+              {profile.city ? ` • ${displayCityLabel(profile.city, isHi)}` : ''}
             </Text>
             <Text style={[s.itemSub, { color: P.indigo, fontWeight: '700' }]}>
               {t('कार्य दायरा', 'Work Area', 'Work Area')}: {workModeLabel(profile.preferredWorkScope, isHi)}
@@ -509,7 +511,7 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
         {/* Visual Progress + Clickable Missing Checklist */}
         <View style={s.checklistBox}>
           <View style={s.cardHead}>
-            <Text style={s.label}>{t('प्रोफाइल पूर्णता', 'Profile Strength', 'Profile Strength')}</Text>
+            <Text style={s.label}>{t('प्रोफाइल पूर्णता', 'Profile Completion', 'Profile Completion')}</Text>
             <Text style={[s.label, { color: P.indigo }]}>{completion.percent}%</Text>
           </View>
           <View style={s.progressTrack}>
@@ -522,7 +524,7 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
           ) : (
             <View style={{ gap: 6, marginTop: 4 }}>
               <Text style={s.itemSub}>
-                {t('प्रोफाइल पूरी करने के लिए ये बाकी हैं (टैप करें):', 'Missing to complete your profile (tap to finish):', 'Profile complete karne ke liye ye baaki hain:')}
+                {t('प्रोफाइल पूरी करने के लिए ये बाकी हैं:', 'Remaining items to complete your profile:', 'Profile complete karne ke liye ye baaki hain:')}
               </Text>
               <View style={s.chipWrap}>
                 {missingItems.map((m) => (
@@ -578,7 +580,7 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
             <TextInput style={s.input} value={fullName} onChangeText={setFullName} placeholder="Your full name" placeholderTextColor={P.textMuted} />
 
             <Text style={s.label}>{t('मुख्य डिग्री / योग्यता', 'Primary Qualification (shown on dashboard)', 'Primary Degree')}</Text>
-            <TextInput style={s.input} value={primaryQual} onChangeText={setPrimaryQual} placeholder="e.g. B.Tech Civil / BCA / MBA" placeholderTextColor={P.textMuted} />
+            <TextInput style={s.input} value={primaryQual} onChangeText={setPrimaryQual} placeholder={t('जैसे B.Tech Civil / BCA / MBA', 'e.g. B.Tech Civil / BCA / MBA', 'e.g. BCA / MBA')} placeholderTextColor={P.textMuted} />
 
             <Text style={s.label}>{t('प्रोफाइल सारांश', 'About / Professional Summary', 'Summary')}</Text>
             <TextInput style={[s.input, s.textarea]} multiline value={bio} onChangeText={setBio} placeholder={t('अपने ऑडिट/असेसमेंट अनुभव का छोटा परिचय लिखें', 'Short intro about your audit & field experience', 'Short intro likhein')} placeholderTextColor={P.textMuted} />
@@ -655,14 +657,17 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
               ))}
             </View>
             {skills.length > 0 && (
-              <View style={s.chipWrap}>
-                {skills.map((sk) => (
-                  <TouchableOpacity key={sk} style={s.tagChip} onPress={() => setSkills((prev) => prev.filter((x) => x !== sk))}>
-                    <Text style={s.tagChipText} numberOfLines={1}>{sk}</Text>
-                    <SetuIcon name="x" size={12} color={P.indigo} />
-                  </TouchableOpacity>
-                ))}
-              </View>
+              <>
+                <Text style={[s.label, { marginTop: 4 }]}>{t('आपके चुने हुए कौशल', 'Selected Skills', 'Selected Skills')}</Text>
+                <View style={s.chipWrap}>
+                  {skills.map((sk) => (
+                    <TouchableOpacity key={sk} accessibilityRole="button" accessibilityLabel={`Remove skill ${sk}`} style={s.tagChip} onPress={() => setSkills((prev) => prev.filter((x) => x !== sk))}>
+                      <Text style={s.tagChipText} numberOfLines={1}>{sk}</Text>
+                      <SetuIcon name="x" size={12} color={P.indigo} />
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
             )}
 
             <TouchableOpacity style={[s.primaryBtn, { marginTop: 6 }]} onPress={() => void handleSaveCore()} disabled={saving}>
@@ -731,14 +736,14 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
             {qualifications.map((q) => (
               <View key={q.id} style={s.listItem}>
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={s.itemTitle}>{q.degree}</Text>
+                  <Text style={s.itemTitle}>{formatDegreeLabel(q.degree)}</Text>
                   <Text style={s.itemSub}>{[q.institution, q.specialization, q.year].filter(Boolean).join(' • ') || t('विवरण जोड़ें', 'Add details', 'Add details')}</Text>
                 </View>
                 <View style={{ flexDirection: 'row', gap: 10 }}>
                   <TouchableOpacity onPress={() => { setEditQualId(q.id); setNewDegree(q.degree); setNewInst(q.institution); setNewYear(q.year); setNewSpec(q.specialization); setShowQualForm(true); }}>
                     <Text style={s.linkText}>{t('संपादित', 'Edit', 'Edit')}</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity onPress={() => void handleDeleteQualification(q.id)}>
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Delete ${q.degree}`} onPress={() => void handleDeleteQualification(q.id)}>
                     <SetuIcon name="trash" size={15} color={P.danger} />
                   </TouchableOpacity>
                 </View>
@@ -819,7 +824,7 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
             </View>
             {workExp.length === 0 && (
               <View style={{ gap: 6 }}>
-                <Text style={s.label}>{t('त्वरित प्रोजेक्ट सारांश', 'Past Projects Summary (editable)', 'Projects Summary')}</Text>
+                <Text style={s.label}>{t('त्वरित प्रोजेक्ट सारांश', 'Past Projects Summary', 'Projects Summary')}</Text>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <TextInput style={[s.input, { flex: 1 }]} value={legacyProjectsText} onChangeText={setLegacyProjectsText} placeholder="e.g. PMKVY Center Audit, Swachh Survekshan" placeholderTextColor={P.textMuted} />
                   <TouchableOpacity style={s.secondaryBtn} onPress={() => void handleSaveCore({ projects: legacyProjectsText.trim() })}>
@@ -918,11 +923,16 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
                 <SetuIcon name="shield-check" size={18} color={P.indigo} />
                 <Text style={s.cardTitle}>{t('पहचान संख्याएँ (सुरक्षित)', 'Identity Summary', 'Identity Summary')}</Text>
               </View>
-              <View style={[s.badge, { backgroundColor: profile.verified ? P.successBg : P.warningBg }]}>
-                <Text style={[s.badgeText, { color: profile.verified ? P.success : P.warning }]}>
-                  {profile.verified ? t('सत्यापित', 'Verified', 'Verified') : t('सत्यापन लंबित', 'Pending', 'Pending')}
-                </Text>
-              </View>
+              {(() => {
+                const isRejected = !profile.verified && profile.kycStatus === 'REJECTED';
+                return (
+                  <View style={[s.badge, { backgroundColor: profile.verified ? P.successBg : isRejected ? P.dangerBg : P.warningBg }]}>
+                    <Text style={[s.badgeText, { color: profile.verified ? P.success : isRejected ? P.danger : P.warning }]}>
+                      {profile.verified ? t('सत्यापित', 'Verified', 'Verified') : isRejected ? t('अस्वीकृत', 'Rejected', 'Rejected') : t('सत्यापन लंबित', 'Pending', 'Pending')}
+                    </Text>
+                  </View>
+                );
+              })()}
             </View>
             <View style={s.idRow}>
               <Text style={s.kvLabel}>{t('आधार (Masked)', 'Aadhaar (Masked)', 'Aadhaar')}</Text>
@@ -1029,8 +1039,14 @@ export const AssessorProfileTab: React.FC<AssessorProfileTabProps> = ({
                 ))}
               </View>
               <View style={s.row2}>
-                <TextInput style={[s.input, { flex: 1, minWidth: 140 }]} value={docTitle} onChangeText={setDocTitle} placeholder={t('शीर्षक (वैकल्पिक)', 'Title (optional)', 'Title')} placeholderTextColor={P.textMuted} />
-                <TextInput style={[s.input, { width: 124, minWidth: 112 }]} value={docExpiry} onChangeText={setDocExpiry} placeholder="YYYY-MM-DD" placeholderTextColor={P.textMuted} />
+                <View style={{ flex: 1, minWidth: 140, gap: 4 }}>
+                  <Text style={s.label}>{t('शीर्षक (वैकल्पिक)', 'Title (optional)', 'Title')}</Text>
+                  <TextInput style={s.input} value={docTitle} onChangeText={setDocTitle} placeholder={t('दस्तावेज़ का नाम', 'Document title', 'Title')} placeholderTextColor={P.textMuted} />
+                </View>
+                <View style={{ width: 132, minWidth: 118, gap: 4 }}>
+                  <Text style={s.label}>{t('समाप्ति तिथि', 'Expiry Date', 'Expiry')}</Text>
+                  <TextInput style={s.input} value={docExpiry} onChangeText={setDocExpiry} placeholder="YYYY-MM-DD" placeholderTextColor={P.textMuted} />
+                </View>
               </View>
               <TouchableOpacity style={s.primaryBtn} onPress={() => void handleUploadDoc()} disabled={uploading}>
                 {uploading ? (

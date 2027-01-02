@@ -104,8 +104,11 @@ export function triggerSetuBuzz(
     return false;
   }
 
-  // Haptics pattern
-  if (Platform.OS === 'web' && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+  // Haptics pattern (only after real user interaction to prevent Chrome console error)
+  const hasUserGesture =
+    typeof navigator !== 'undefined' &&
+    (!(navigator as any).userActivation || Boolean((navigator as any).userActivation.hasBeenActive));
+  if (Platform.OS === 'web' && hasUserGesture && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
     try {
       const patternMap: Record<Exclude<SetuSoundEventType, 'daily_digest' | 'promotions'>, number[]> = {
         urgent_lead: [0, 300, 150, 300, 150, 400],

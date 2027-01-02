@@ -323,6 +323,14 @@ app.use(async (req, res, next) => {
   ) {
     return next();
   }
+  if (
+    req.path === '/api/rates' ||
+    ((req.path.startsWith('/api/assessor/') || req.path.startsWith('/api/partner/kyc/')) &&
+      !req.headers['authorization'] &&
+      !req.headers['x-auth-token'])
+  ) {
+    return next();
+  }
   const isCriticalAuthOrWrite =
     req.path.startsWith('/api/auth/') ||
     req.path.startsWith('/api/partners/') ||
@@ -1532,6 +1540,7 @@ app.get('/api/rates', (req, res) => {
     const items = cityFilter
       ? rawItems.filter((it) => !it?.city || String(it.city).toLowerCase().includes(cityFilter))
       : rawItems;
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600');
     res.json({
       success: true,
       count: items.length,
@@ -1975,7 +1984,140 @@ app.post('/api/auth/login-password', aiRateLimiter('pw_login_ip', 20), async (re
       refreshToken: authResult.refreshToken,
     });
   } catch (err) {
-    return res.status(500).json({ error: 'लॉगिन त्रुटि: ' + err.message });
+    console.error('[Login]', err?.message);
+    return res.status(500).json({ error: 'लॉगिन त्रुटि हुई। कृपया पुनः प्रयास करें।' });
+  }
+});
+
+// Server-side Logout: invalidates refreshTokenHash & bumps tokenVersion
+app.post('/api/auth/logout', requireAuth, async (req, res) => {
+  try {
+    const uid = String(req.user?.userId || '');
+    if (uid && getDbStatus().isMongoConnected && mongoose.Types.ObjectId.isValid(uid)) {
+      await models.User.updateOne(
+        { _id: uid },
+        { $set: { refreshTokenHash: '' }, $inc: { tokenVersion: 1 } }
+      ).catch(() => {});
+    } else if (uid) {
+      const localData = readLocalDb();
+      const u = (localData.users || []).find((x) => String(x.id || x._id || '') === uid);
+      if (u) {
+        u.refreshTokenHash = '';
+        u.tokenVersion = (Number(u.tokenVersion) || 0) + 1;
+        writeLocalDb(localData);
+      }
+    }
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('[Logout]', err?.message);
+    return res.json({ success: true });
+  }
+});
+
+// Forgot Password (SHA-256 hashed 15-min reset token; never leaks account existence or token!)
+app.post('/api/auth/forgot-password', aiRateLimiter('forgot_pw_ip', 8), async (req, res) => {
+  try {
+    const email = asStr(req.body?.email || '', 160).trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    const rawToken = crypto.randomBytes(24).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    const resendKey = cleanSecret(process.env.RESEND_API_KEY);
+    const emailConfigured = Boolean(resendKey);
+
+    let matched = false;
+    if (getDbStatus().isMongoConnected) {
+      const r = await models.User.updateOne(
+        { email },
+        { $set: { resetPasswordTokenHash: tokenHash, resetPasswordExpiresAt: expiresAt } }
+      );
+      matched = Boolean(r?.matchedCount);
+    } else {
+      const localData = readLocalDb();
+      const u = (localData.users || []).find((x) => String(x.email || '').toLowerCase() === email);
+      if (u) {
+        u.resetPasswordTokenHash = tokenHash;
+        u.resetPasswordExpiresAt = expiresAt.toISOString();
+        writeLocalDb(localData);
+        matched = true;
+      }
+    }
+
+    if (matched && emailConfigured) {
+      const appOrigin = String(req.headers.origin || 'https://partner.sutu.in').replace(/\/$/, '');
+      const resetLink = `${appOrigin}/#/reset-password?token=${encodeURIComponent(rawToken)}`;
+      await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: cleanSecret(process.env.EMAIL_FROM) || 'SETU <no-reply@sutu.in>',
+          to: [email],
+          subject: 'SETU Password Reset Link',
+          html: `<p>Click below to reset your SETU password (valid for 15 minutes):</p><p><a href="${resetLink}">${resetLink}</a></p>`,
+        }),
+        signal: AbortSignal.timeout(7000),
+      }).catch(() => {});
+    }
+
+    return res.json({
+      success: true,
+      emailConfigured,
+      message: emailConfigured
+        ? 'If this email is registered, a password reset link has been sent (valid 15 min).'
+        : 'Automated password reset email is not configured yet. Please use Google Sign-In or contact support@sutu.in.',
+    });
+  } catch (err) {
+    console.error('[ForgotPassword]', err?.message);
+    return res.status(500).json({ error: 'Unable to process password reset request.' });
+  }
+});
+
+// Reset Password using valid 15-min token
+app.post('/api/auth/reset-password', aiRateLimiter('reset_pw_ip', 10), async (req, res) => {
+  try {
+    const rawToken = asStr(req.body?.token || '', 200).trim();
+    const newPassword = String(req.body?.newPassword || '');
+    if (rawToken.length < 16 || newPassword.length < 6) {
+      return res.status(400).json({ error: 'Valid reset token and password (min 6 chars) required.' });
+    }
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const pwHash = hashPassword(newPassword);
+    const now = new Date();
+
+    if (getDbStatus().isMongoConnected) {
+      const user = await models.User.findOne({
+        resetPasswordTokenHash: tokenHash,
+        resetPasswordExpiresAt: { $gt: now },
+      });
+      if (!user) return res.status(400).json({ error: 'Reset link is invalid or expired.' });
+      user.passwordHash = pwHash;
+      user.resetPasswordTokenHash = '';
+      user.resetPasswordExpiresAt = null;
+      user.refreshTokenHash = '';
+      user.tokenVersion = (Number(user.tokenVersion) || 0) + 1;
+      await user.save();
+    } else {
+      const localData = readLocalDb();
+      const u = (localData.users || []).find(
+        (x) => x.resetPasswordTokenHash === tokenHash && x.resetPasswordExpiresAt && new Date(x.resetPasswordExpiresAt) > now
+      );
+      if (!u) return res.status(400).json({ error: 'Reset link is invalid or expired.' });
+      u.passwordHash = pwHash;
+      u.resetPasswordTokenHash = '';
+      u.resetPasswordExpiresAt = null;
+      u.refreshTokenHash = '';
+      u.tokenVersion = (Number(u.tokenVersion) || 0) + 1;
+      writeLocalDb(localData);
+    }
+    return res.json({ success: true, message: 'Password updated successfully. Please sign in.' });
+  } catch (err) {
+    console.error('[ResetPassword]', err?.message);
+    return res.status(500).json({ error: 'Unable to reset password right now.' });
   }
 });
 
@@ -2003,7 +2145,8 @@ app.post('/api/auth/refresh', aiRateLimiter('refresh_ip', 30), async (req, res) 
       user: authResult.user,
     });
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    console.error('[Refresh]', err?.message);
+    return res.status(500).json({ error: 'सत्र नवीनीकरण विफल। कृपया पुनः लॉगिन करें।' });
   }
 });
 
@@ -2037,7 +2180,8 @@ app.post('/api/auth/push-token', requireAuth, async (req, res) => {
     }
     return res.json({ success: true, message: 'पुश नोटिफिकेशन डिवाइस पंजीकृत।' });
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    console.error('[Refresh]', err?.message);
+    return res.status(500).json({ error: 'सत्र नवीनीकरण विफल। कृपया पुनः लॉगिन करें।' });
   }
 });
 
@@ -3816,7 +3960,7 @@ app.get('/api/contractors', async (req, res) => {
       const rawPage = parseInt(String(req.query.page || '1'), 10);
       const skip = Number.isFinite(rawPage) && rawPage > 1 ? (rawPage - 1) * limit : 0;
       contractors = await models.Contractor.find(query)
-        .select('-phone -contactMobile -idempotencyKey -walletBalance -bankAccount -ifscCode -upiId -accountHolderName -aadhaarNumber -aadhaarDocRef -panNumber -panDocUrl -dob -resumeUrl -degreeMarksheetUrl -tradeLicenseUrl -assessorDocuments -certifications.certNumber')
+        .select('-userId -applicationRefId -pinCode -aadhaarConsent -phone -contactMobile -idempotencyKey -walletBalance -bankAccount -ifscCode -upiId -accountHolderName -aadhaarNumber -aadhaarDocRef -panNumber -panDocUrl -dob -resumeUrl -degreeMarksheetUrl -tradeLicenseUrl -assessorDocuments -certifications.certNumber')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
@@ -3827,8 +3971,13 @@ app.get('/api/contractors', async (req, res) => {
       contractors = (localData.contractors || [])
         .filter((c) => c.verified === true && c.moderationStatus !== 'PENDING' && c.moderationStatus !== 'SUSPENDED')
         .map(({
+          userId: _uid,
+          applicationRefId: _arid,
+          pinCode: _pc,
+          aadhaarConsent: _ac,
           phone: _p,
           contactMobile: _cm,
+          idempotencyKey: _ik,
           walletBalance: _w,
           bankAccount: _b,
           ifscCode: _i,
@@ -3894,9 +4043,14 @@ app.get('/api/contractors', async (req, res) => {
         .map(({ _score, ...pub }) => pub);
     }
 
-    res.json({ success: true, count: contractors.length, data: contractors });
+    const normalizedContractors = contractors.map((c) => ({
+      ...c,
+      preferredWorkScope: c.preferredWorkScope === 'INDIA' ? 'PAN_INDIA' : (c.preferredWorkScope || 'DISTRICT'),
+    }));
+    res.json({ success: true, count: normalizedContractors.length, data: normalizedContractors });
   } catch (err) {
-    res.status(500).json({ error: 'कारीगर सूची लोड करने में विफल: ' + err.message });
+    console.error('[Contractors]', err?.message);
+    res.status(500).json({ error: 'कारीगर सूची लोड करने में विफल। कृपया पुनः प्रयास करें।' });
   }
 });
 
@@ -7942,7 +8096,8 @@ app.get('/api/partner/kyc/status', requireAuth, async (req, res) => {
       },
     });
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    console.error('[Refresh]', err?.message);
+    return res.status(500).json({ error: 'सत्र नवीनीकरण विफल। कृपया पुनः लॉगिन करें।' });
   }
 });
 
@@ -8131,7 +8286,8 @@ app.post('/api/partner/kyc/reapply', requireAuth, aiRateLimiter('kyc_reapply', 1
       },
     });
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    console.error('[Refresh]', err?.message);
+    return res.status(500).json({ error: 'सत्र नवीनीकरण विफल। कृपया पुनः लॉगिन करें।' });
   }
 });
 
@@ -8143,6 +8299,9 @@ app.post('/api/admin/kyc/action', requireAuth, requireRole('ADMIN'), async (req,
     return res.status(400).json({ error: 'अमान्य कार्रवाई।' });
   }
   const safeNotes = asStr(reviewerNotes || '', 240).trim();
+  if (action === 'REJECTED' && safeNotes.length < 5) {
+    return res.status(400).json({ error: 'अस्वीकृति का स्पष्ट कारण लिखें (कम से कम 5 अक्षर)।' });
+  }
 
   try {
     if (getDbStatus().isMongoConnected) {
@@ -9009,7 +9168,8 @@ app.delete('/api/admin/users/:id', requireAuth, requireRole('ADMIN'), async (req
     writeLocalDb(localData);
     return res.json({ success: true, deletedId: id });
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    console.error('[Refresh]', err?.message);
+    return res.status(500).json({ error: 'सत्र नवीनीकरण विफल। कृपया पुनः लॉगिन करें।' });
   }
 });
 

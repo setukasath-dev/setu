@@ -5,19 +5,19 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0F172A" />
-    <meta name="description" content="SETU: कारीगर, टर्नकी प्रोजेक्ट और मटेरियल सप्लायर नेटवर्क — पारदर्शी दरें व एस्क्रो सुरक्षा।" />
-    <title>SETU — कारीगर • सामग्री • टर्नकी प्रोजेक्ट</title>
+    <meta name="description" content="SETU: Verified Specialists, Turnkey Agencies & Building Material Suppliers across India." />
+    <title>SETU — Specialists • Agencies • Suppliers</title>
 
     <!-- Open Graph & Twitter Card Meta Tags (WhatsApp / Social Link Previews) -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="SETU" />
-    <meta property="og:title" content="SETU — Verified Karigar, Turnkey & Suppliers" />
-    <meta property="og:description" content="Find Aadhaar-verified local pros, transparent city mandi rates, and turnkey teams across India." />
+    <meta property="og:title" content="SETU — Verified Specialists, Agencies & Suppliers" />
+    <meta property="og:description" content="Connect with verified professionals, agencies, and building material suppliers on SETU." />
     <meta property="og:url" content="https://sutu.in/" />
     <meta property="og:image" content="https://sutu.in/icon-192.png" />
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="SETU — Verified Karigar, Turnkey & Suppliers" />
-    <meta name="twitter:description" content="Find Aadhaar-verified local pros, transparent city mandi rates, and turnkey teams across India." />
+    <meta name="twitter:title" content="SETU — Verified Specialists, Agencies & Suppliers" />
+    <meta name="twitter:description" content="Connect with verified professionals, agencies, and building material suppliers on SETU." />
     <meta name="twitter:image" content="https://sutu.in/icon-192.png" />
 
     <!-- PWA & App Icons (auto-switches to dedicated SETU Partner manifest on ?app=partner or /partner-app) -->
@@ -30,9 +30,13 @@
             window.location.hostname.toLowerCase().indexOf('partner.') === 0 ||
             window.location.pathname.toLowerCase().indexOf('/partner-app') === 0;
           if (isP) {
-            document.title = 'SETU Partner — Kaam, Bids & SETU AI';
+            document.title = 'SETU Partner — Specialists, Agencies & Suppliers';
             var m = document.getElementById('setu-manifest');
             if (m) m.setAttribute('href', '/manifest-partner.webmanifest');
+            var ogT = document.querySelector('meta[property="og:title"]');
+            if (ogT) ogT.setAttribute('content', 'SETU Partner — Verified Specialists, Agencies & Suppliers');
+            var ogU = document.querySelector('meta[property="og:url"]');
+            if (ogU) ogU.setAttribute('content', 'https://partner.sutu.in/');
           }
         } catch (e) {}
       })();

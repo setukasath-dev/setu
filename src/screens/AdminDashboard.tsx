@@ -551,9 +551,21 @@ export const AdminDashboard: React.FC<{ language?: Language }> = ({ language = '
 
   const handleRejectKyc = async (item: KycApplication) => {
     if (kycActionLock[item.id]) return;
+    const rejectReason = (kycNotesMap[item.id] || '').trim();
+    if (rejectReason.length < 5) {
+      showAppAlert(
+        pickLang(language, 'कारण आवश्यक है', 'Reason Required', 'Reason Zaroori Hai'),
+        pickLang(
+          language,
+          'कृपया अस्वीकृति का स्पष्ट कारण लिखें (कम से कम 5 अक्षर) ताकि पार्टनर सुधार करके पुनः आवेदन कर सके।',
+          'Enter a clear rejection reason (min 5 characters) so the partner knows what to fix before reapplying.',
+          'Kam se kam 5 akshar ka reason likhein taaki partner fix karke dobara apply kar sake.'
+        )
+      );
+      return;
+    }
     setKycActionLock((p) => ({ ...p, [item.id]: true }));
     try {
-      const rejectReason = kycNotesMap[item.id] || '';
       const res = await ApiService.actionKyc(item.id, 'REJECTED', item.rawPhone, rejectReason);
       if (!res || !res.success) {
         showAppAlert('KYC Error', res?.error || 'Could not reject KYC application.');

@@ -183,6 +183,8 @@ export const AppAlertHost: React.FC = () => {
                       styles.actionBtnText,
                       isCancel
                         ? [styles.cancelBtnText, { color: colors.text }]
+                        : isDestructive
+                        ? [styles.primaryBtnText, { color: '#FFFFFF' }]
                         : [styles.primaryBtnText, currentAlert.tone !== 'error' && isDark && { color: '#0F172A' }],
                     ]}
                   >

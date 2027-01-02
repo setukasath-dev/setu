@@ -715,9 +715,11 @@ function registerAdminExtraRoutes(app, deps) {
         }
       }
       const config = stored ? mergeCategoryConfig(stored) : buildDefaultCategoryConfig();
+      res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600');
       return res.json({ success: true, config });
     } catch (err) {
-      return res.status(500).json({ success: false, error: err?.message || 'Failed to load category config' });
+      console.error('[Categories]', err?.message);
+      return res.status(500).json({ success: false, error: 'Failed to load category config' });
     }
   });
 

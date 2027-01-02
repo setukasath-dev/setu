@@ -189,7 +189,7 @@ function sanitizeAssessorOwnerProfile(c, kycInfo = null) {
     city: o.city || '',
     locality: o.locality || '',
     state: o.state || '',
-    preferredWorkScope: o.preferredWorkScope || 'DISTRICT',
+    preferredWorkScope: o.preferredWorkScope === 'INDIA' ? 'PAN_INDIA' : (o.preferredWorkScope || 'DISTRICT'),
     workModes: Array.isArray(o.workModes) && o.workModes.length > 0 ? o.workModes : [o.preferredWorkScope === 'PAN_INDIA' || o.preferredWorkScope === 'INDIA' ? 'PAN_INDIA' : o.preferredWorkScope === 'STATE' ? 'STATE' : 'DISTRICT'],
     experienceYears: Number(o.experienceYears) || 0,
     available: o.available !== false,
@@ -369,7 +369,7 @@ function registerAssessorRoutes(app, deps) {
       const kycInfo = typeof lookupPartnerKyc === 'function' ? await lookupPartnerKyc(req.user).catch(() => null) : null;
       return res.json({ success: true, profile: sanitizeAssessorOwnerProfile(c, kycInfo) });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
     }
   });
 
@@ -577,7 +577,7 @@ function registerAssessorRoutes(app, deps) {
       const kycInfo = typeof lookupPartnerKyc === 'function' ? await lookupPartnerKyc(req.user).catch(() => null) : null;
       return res.json({ success: true, profile: sanitizeAssessorOwnerProfile(c, kycInfo), warnings: uploadWarnings });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
     }
   });
 
@@ -615,7 +615,7 @@ function registerAssessorRoutes(app, deps) {
       const kycInfo = typeof lookupPartnerKyc === 'function' ? await lookupPartnerKyc(req.user).catch(() => null) : null;
       return res.json({ success: true, profile: sanitizeAssessorOwnerProfile(c, kycInfo) });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
     }
   });
 
@@ -670,7 +670,7 @@ function registerAssessorRoutes(app, deps) {
         warnings: detectDocWarnings(doc.docType, doc.fileName, cleanExp),
       });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
     }
   });
 
@@ -690,7 +690,7 @@ function registerAssessorRoutes(app, deps) {
       }
       return res.json({ success: true, previewUrl: signed.url, expiresAt: signed.expiresAt, fileName: doc.fileName || doc.title });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
     }
   });
 
@@ -717,7 +717,7 @@ function registerAssessorRoutes(app, deps) {
       else writeLocalDb(localData);
       return res.json({ success: true, saved: !exists, savedJobIds: next });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
     }
   });
 
@@ -735,7 +735,7 @@ function registerAssessorRoutes(app, deps) {
       const rows = await listAssignmentsFor({ assessorId: cid });
       return res.json({ success: true, data: rows.map((r) => ({ ...r, netPayable: computeNetPayable(r) })) });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
     }
   });
 
@@ -857,7 +857,7 @@ function registerAssessorRoutes(app, deps) {
 
       return res.json({ success: true, assignment: { id: customId, ...record, netPayable: computeNetPayable(record) } });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
     }
   });
 
@@ -977,7 +977,7 @@ function registerAssessorRoutes(app, deps) {
       const norm = normalizeId(a);
       return res.json({ success: true, assignment: { ...norm, netPayable: computeNetPayable(norm) } });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
     }
   });
 
@@ -1024,7 +1024,7 @@ function registerAssessorRoutes(app, deps) {
       const norm = normalizeId(a);
       return res.json({ success: true, assignment: { ...norm, netPayable: computeNetPayable(norm) } });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
     }
   });
 
@@ -1059,7 +1059,7 @@ function registerAssessorRoutes(app, deps) {
       const norm = normalizeId(a);
       return res.json({ success: true, assignment: { ...norm, netPayable: computeNetPayable(norm) } });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
     }
   });
 
@@ -1097,7 +1097,7 @@ function registerAssessorRoutes(app, deps) {
       const norm = normalizeId(a);
       return res.json({ success: true, assignment: { ...norm, netPayable: computeNetPayable(norm) } });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
     }
   });
 
@@ -1179,7 +1179,7 @@ function registerAssessorRoutes(app, deps) {
       const norm = normalizeId(a);
       return res.json({ success: true, assignment: { ...norm, netPayable: computeNetPayable(norm) } });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
     }
   });
 
@@ -1204,7 +1204,7 @@ function registerAssessorRoutes(app, deps) {
       else writeLocalDb(localData);
       return res.json({ success: true, document: doc });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
     }
   });
 
@@ -1278,7 +1278,7 @@ function registerAssessorRoutes(app, deps) {
         transactions,
       });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: 'Unable to process request right now. Please try again.' });
     }
   });
 }

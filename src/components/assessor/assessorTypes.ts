@@ -425,6 +425,50 @@ export function displayAssessorName(raw = ''): string {
   return String(raw || '').replace(/\s*\([^)]*\)\s*$/g, '').trim() || String(raw || '').trim();
 }
 
+export function formatDegreeLabel(raw = ''): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const map: Record<string, string> = {
+    bca: 'BCA', mca: 'MCA', bba: 'BBA', mba: 'MBA', btech: 'B.Tech', 'b.tech': 'B.Tech',
+    mtech: 'M.Tech', 'm.tech': 'M.Tech', bsc: 'B.Sc', 'b.sc': 'B.Sc', msc: 'M.Sc', 'm.sc': 'M.Sc',
+    bcom: 'B.Com', 'b.com': 'B.Com', mcom: 'M.Com', 'm.com': 'M.Com', 'm com': 'M.Com', 'b com': 'B.Com',
+    ba: 'BA', ma: 'MA', llb: 'LLB', llm: 'LLM', phd: 'Ph.D', iti: 'ITI', be: 'B.E.', me: 'M.E.',
+  };
+  const key = s.toLowerCase().replace(/\s+/g, ' ');
+  if (map[key]) return map[key];
+  return s.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+}
+
+export function displayCityLabel(raw = '', isHi = false): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (isHi) return s;
+  const hiToEn: Record<string, string> = {
+    'भोपाल': 'Bhopal', 'इंदौर': 'Indore', 'सीहोर': 'Sehore', 'जबलपुर': 'Jabalpur',
+    'ग्वालियर': 'Gwalior', 'उज्जैन': 'Ujjain', 'दिल्ली': 'Delhi', 'मुंबई': 'Mumbai',
+    'पुणे': 'Pune', 'जयपुर': 'Jaipur', 'लखनऊ': 'Lucknow', 'नागपुर': 'Nagpur',
+    'अहमदाबाद': 'Ahmedabad', 'सूरत': 'Surat', 'बेंगलुरु': 'Bengaluru', 'हैदराबाद': 'Hyderabad',
+    'पटना': 'Patna', 'रायपुर': 'Raipur', 'मध्य प्रदेश': 'Madhya Pradesh',
+  };
+  return hiToEn[s] || s;
+}
+
+export function humanRoleActorLabel(role = '', isHi = false): string {
+  const r = String(role || '').toUpperCase();
+  if (r === 'ASSESSOR' || r === 'CONTRACTOR') return isHi ? 'आप' : 'You';
+  if (r === 'ADMIN') return isHi ? 'एडमिन' : 'Admin';
+  if (r === 'CLIENT' || r === 'CUSTOMER') return isHi ? 'क्लाइंट' : 'Client';
+  return isHi ? 'सिस्टम' : 'System';
+}
+
+export function cleanNotificationLine(raw = ''): string {
+  return String(raw || '')
+    .replace(/\baudit_assessment\b/gi, 'Audit & Assessment')
+    .replace(/\bturnkey_contractor\b/gi, 'Turnkey Agency')
+    .replace(/\bskilled_worker\b/gi, 'Specialist')
+    .replace(/\bPAN_INDIA\b/g, 'PAN India');
+}
+
 export type ProfileSubTab = 'OVERVIEW' | 'EXPERIENCE' | 'DOCUMENTS';
 
 export interface ProfileChecklistItem {

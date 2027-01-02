@@ -365,13 +365,21 @@ function AppContent() {
   const materialSaveLockRef = React.useRef<Set<string>>(new Set());
   const bookingSubmitLockRef = React.useRef<boolean>(false);
   const bookingStatusLockRef = React.useRef<Set<string>>(new Set());
+  const notifInFlightRef = React.useRef<boolean>(false);
+  const lastNotifFetchAtRef = React.useRef<number>(0);
 
-  const refreshNotifications = React.useCallback(async () => {
+  const refreshNotifications = React.useCallback(async (force = false) => {
     if (!ApiService.getAuthToken()) {
       setNotifications([]);
       setUnreadNotifications(0);
       return;
     }
+    const now = Date.now();
+    if (notifInFlightRef.current || (!force && now - lastNotifFetchAtRef.current < 4000)) {
+      return;
+    }
+    notifInFlightRef.current = true;
+    lastNotifFetchAtRef.current = now;
     try {
       const res = await ApiService.getNotifications();
       if (res && res.success) {
@@ -399,6 +407,8 @@ function AppContent() {
       }
     } catch {
       // non-fatal notification poll
+    } finally {
+      notifInFlightRef.current = false;
     }
   }, []);
 
@@ -720,20 +730,34 @@ function AppContent() {
   React.useEffect(() => {
     const cid = currentUser?.contractorId;
     let cancelled = false;
-    if (!cid || !ApiService.getAuthToken()) {
+    if (!ApiService.getAuthToken() || (!cid && currentUser?.role !== 'CONTRACTOR')) {
       Promise.resolve().then(() => {
         if (!cancelled) setOwnContractorProfile(null);
       });
       return () => { cancelled = true; };
     }
-    void ApiService.getContractorById(cid).then((res) => {
-      if (!cancelled && res?.success && res.contractor) {
-        const doc = res.contractor;
-        setOwnContractorProfile({ ...doc, id: doc.id || doc.customId });
-      }
-    }).catch(() => {});
+    const loadOwn = async () => {
+      try {
+        if (cid) {
+          const res = await ApiService.getContractorById(cid).catch(() => null);
+          if (!cancelled && res?.success && res.contractor) {
+            const doc = res.contractor;
+            setOwnContractorProfile({ ...doc, id: doc.id || doc.customId });
+            return;
+          }
+        }
+        if (currentUser?.role === 'CONTRACTOR') {
+          const aRes = await ApiService.getAssessorProfile().catch(() => null);
+          if (!cancelled && aRes?.success && aRes.profile) {
+            const p = aRes.profile;
+            setOwnContractorProfile({ ...p, id: p.id } as any);
+          }
+        }
+      } catch {}
+    };
+    void loadOwn();
     return () => { cancelled = true; };
-  }, [currentUser?.contractorId]);
+  }, [currentUser?.contractorId, currentUser?.role]);
 
   // 4. Back Handler strictly keeps Partner / Admin workspaces isolated from Customer view
 
@@ -1225,6 +1249,9 @@ function AppContent() {
   };
 
   const handleLogout = () => {
+    if (ApiService.getAuthToken()) {
+      void ApiService.logoutSession().catch(() => {});
+    }
     ApiService.clearAuthToken();
     setCurrentUser(null);
     setIsAdminAuthenticated(false);
@@ -2187,18 +2214,24 @@ export default function App() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    width: '100%',
+    alignSelf: 'stretch',
     minHeight: Platform.OS === 'web' ? ('100dvh' as any) : undefined,
     backgroundColor: '#0F172A',
     paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 0,
   },
   screenContainer: {
     flex: 1,
+    width: '100%',
+    alignSelf: 'stretch',
     backgroundColor: COLORS.background,
   },
   partnerTopBanner: {
     backgroundColor: '#0F172A',
     paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingVertical: 8,
+    width: '100%',
+    ...(Platform.OS === 'web' ? { position: 'sticky' as any, top: 0, zIndex: 50 } : {}),
   },
   partnerTopBannerInner: {
     flexDirection: 'row',
@@ -2206,19 +2239,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    minHeight: 34,
+    minHeight: 38,
+    width: '100%',
   },
   partnerIconBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 9,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   partnerLogoutBtn: {
-    height: 32,
-    borderRadius: 9,
+    height: 36,
+    borderRadius: 10,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',

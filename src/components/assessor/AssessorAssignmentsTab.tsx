@@ -20,6 +20,7 @@ import {
   checkDateOverlap,
   fmtInr,
   getAssessorPalette,
+  humanRoleActorLabel,
   isHiLang,
   statusMeta,
   trAssessor,
@@ -63,6 +64,7 @@ export const AssessorAssignmentsTab: React.FC<AssessorAssignmentsTabProps> = ({
   const [tadaDrafts, setTadaDrafts] = useState<Record<string, { amount: string; note: string }>>({});
   const [cancelOpenId, setCancelOpenId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
+  const [calMonthOffset, setCalMonthOffset] = useState(0);
   const [disputeOpenId, setDisputeOpenId] = useState<string | null>(null);
   const [disputeReason, setDisputeReason] = useState('');
   const [fullHistoryIds, setFullHistoryIds] = useState<Record<string, boolean>>({});
@@ -247,34 +249,80 @@ export const AssessorAssignmentsTab: React.FC<AssessorAssignmentsTabProps> = ({
       {loading ? (
         <View style={s.emptyCard}><ActivityIndicator color={P.indigo} size="large" /></View>
       ) : viewMode === 'CALENDAR' ? (
-        scheduled.length === 0 ? (
-          <View style={s.emptyCard}>
-            <SetuIcon name="calendar" size={28} color={P.textMuted} />
-            <Text style={s.emptyTitle}>{t('कोई निर्धारित असाइनमेंट नहीं', 'No scheduled assignments', 'Koi scheduled work nahi')}</Text>
-          </View>
-        ) : (
-          <View style={{ gap: 10 }}>
-            {scheduled.map((a) => {
-              const overlap = scheduled.find((b) => b.id !== a.id && checkDateOverlap(a.startDate, a.endDate, b.startDate, b.endDate));
-              const meta = statusMeta(a.status, isHi);
-              return (
-                <View key={a.id} style={[s.card, overlap && { borderColor: P.danger }]}>
-                  <View style={s.toolbarTop}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={s.dateTitle}>{a.startDate}{a.endDate && a.endDate !== a.startDate ? ` → ${a.endDate}` : ''}</Text>
-                      <Text style={s.jobTitle}>{a.jobTitle}</Text>
-                      <Text style={s.meta}>{a.location}</Text>
-                    </View>
-                    <View style={[s.badge, { backgroundColor: meta.bg }]}>
-                      <Text style={[s.badgeText, { color: meta.color }]}>{meta.label}</Text>
-                    </View>
-                  </View>
-                  {overlap && <Text style={s.conflictText}>{t(`टकराव: ${overlap.jobTitle}`, `Conflict with ${overlap.jobTitle}`, `Conflict: ${overlap.jobTitle}`)}</Text>}
+        (() => {
+          const base = new Date();
+          const viewDate = new Date(base.getFullYear(), base.getMonth() + calMonthOffset, 1);
+          const year = viewDate.getFullYear();
+          const month = viewDate.getMonth();
+          const monthLabel = viewDate.toLocaleString(isHi ? 'hi-IN' : 'en-IN', { month: 'long', year: 'numeric' });
+          const firstDay = viewDate.getDay();
+          const daysInMonth = new Date(year, month + 1, 0).getDate();
+          const cells: (number | null)[] = [...Array(firstDay).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
+          const hasWork = (day: number) => {
+            const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            return scheduled.some((a) => a.startDate && a.startDate <= iso && (a.endDate || a.startDate) >= iso);
+          };
+          return (
+            <View style={{ gap: 10 }}>
+              <View style={s.card}>
+                <View style={s.toolbarTop}>
+                  <TouchableOpacity style={s.segBtn} onPress={() => setCalMonthOffset((x) => x - 1)}>
+                    <Text style={s.segText}>‹</Text>
+                  </TouchableOpacity>
+                  <Text style={s.cardTitle}>{monthLabel}</Text>
+                  <TouchableOpacity style={s.segBtn} onPress={() => setCalMonthOffset((x) => x + 1)}>
+                    <Text style={s.segText}>›</Text>
+                  </TouchableOpacity>
                 </View>
-              );
-            })}
-          </View>
-        )
+                <View style={{ flexDirection: 'row' }}>
+                  {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
+                    <Text key={i} style={{ flex: 1, textAlign: 'center', fontSize: 11, fontWeight: '700', color: P.textMuted, paddingVertical: 4 }}>{d}</Text>
+                  ))}
+                </View>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                  {cells.map((day, idx) => {
+                    const marked = day ? hasWork(day) : false;
+                    return (
+                      <View key={idx} style={{ width: '14.285%', alignItems: 'center', paddingVertical: 6 }}>
+                        {day ? (
+                          <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: marked ? '#4F46E5' : 'transparent' }}>
+                            <Text style={{ fontSize: 12, fontWeight: marked ? '800' : '600', color: marked ? '#FFFFFF' : P.text }}>{day}</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+              {scheduled.length === 0 ? (
+                <View style={s.emptyCard}>
+                  <SetuIcon name="calendar" size={24} color={P.textMuted} />
+                  <Text style={s.emptyTitle}>{t('कोई निर्धारित असाइनमेंट नहीं', 'No scheduled assignments', 'Koi scheduled work nahi')}</Text>
+                </View>
+              ) : (
+                scheduled.map((a) => {
+                  const overlap = scheduled.find((b) => b.id !== a.id && checkDateOverlap(a.startDate, a.endDate, b.startDate, b.endDate));
+                  const meta = statusMeta(a.status, isHi);
+                  return (
+                    <View key={a.id} style={[s.card, overlap && { borderColor: P.danger }]}>
+                      <View style={s.toolbarTop}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={s.dateTitle}>{a.startDate}{a.endDate && a.endDate !== a.startDate ? ` → ${a.endDate}` : ''}</Text>
+                          <Text style={s.jobTitle}>{a.jobTitle}</Text>
+                          <Text style={s.meta}>{a.location}</Text>
+                        </View>
+                        <View style={[s.badge, { backgroundColor: meta.bg }]}>
+                          <Text style={[s.badgeText, { color: meta.color }]}>{meta.label}</Text>
+                        </View>
+                      </View>
+                      {overlap && <Text style={s.conflictText}>{t(`टकराव: ${overlap.jobTitle}`, `Conflict with ${overlap.jobTitle}`, `Conflict: ${overlap.jobTitle}`)}</Text>}
+                    </View>
+                  );
+                })
+              )}
+            </View>
+          );
+        })()
       ) : visible.length === 0 ? (
         <View style={s.emptyCard}>
           <SetuIcon name="clipboard-list" size={28} color={P.textMuted} />
@@ -412,7 +460,7 @@ export const AssessorAssignmentsTab: React.FC<AssessorAssignmentsTabProps> = ({
               {Array.isArray(a.timeline) && a.timeline.length > 0 && (
                 <View style={s.timelineBox}>
                   {timelineItems.map((ev, i) => (
-                    <Text key={i} style={s.timelineText}>• {ev.label} ({ev.actorRole}){ev.note ? ` — ${ev.note}` : ''} • {new Date(ev.timestamp).toLocaleDateString()}</Text>
+                    <Text key={i} style={s.timelineText}>• {ev.label} ({humanRoleActorLabel(ev.actorRole, isHi)}){ev.note ? ` — ${ev.note}` : ''} • {new Date(ev.timestamp).toLocaleDateString()}</Text>
                   ))}
                   {a.timeline.length > 3 && (
                     <TouchableOpacity onPress={() => setFullHistoryIds((p) => ({ ...p, [a.id]: !showAll }))}>

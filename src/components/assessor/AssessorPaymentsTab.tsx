@@ -66,10 +66,10 @@ export const AssessorPaymentsTab: React.FC<AssessorPaymentsTabProps> = ({
         </View>
         <Text style={s.policyText}>
           {language === 'hi'
-            ? fp?.summaryHi || 'शुरुआती 30 दिन ₹0 शुल्क, उसके बाद प्रस्तावित 1% (अधिकतम ₹35)। गणना दायरा व देनदार पुष्टि हेतु लंबित है — अभी ₹0 काटा जाता है।'
+            ? fp?.summaryHi || 'शुरुआती 30 दिन ₹0 प्लेटफ़ॉर्म शुल्क। उसके बाद 1% (अधिकतम ₹35 कैप)। अभी बीटा प्रीव्यू में ₹0 शुल्क लिया जा रहा है।'
             : language === 'hinglish'
-            ? fp?.summaryHg || 'Pehle 30 din ₹0 fee, baad mein proposed 1% (max ₹35 cap). Exact scope & payer owner confirmation pending — abhi ₹0 kat raha hai.'
-            : fp?.summaryEn || 'Zero platform fee for the first 30 days, followed by a proposed 1% capped at ₹35. Exact scope and responsible payer are pending final owner confirmation — ₹0 charged during preview.'}
+            ? fp?.summaryHg || 'Pehle 30 din ₹0 platform fee. Uske baad 1% (max ₹35 cap). Abhi beta preview mein ₹0 kat raha hai.'
+            : 'Zero platform fee for the first 30 days (proposed 1% capped at ₹35 thereafter). ₹0 is charged during Beta Preview.'}
         </Text>
       </View>
 
@@ -91,7 +91,7 @@ export const AssessorPaymentsTab: React.FC<AssessorPaymentsTabProps> = ({
             {Boolean(profile.ifscCode) && <Text style={s.miniSub}>{profile.ifscCode}</Text>}
           </View>
           <View style={s.miniBox}>
-            <Text style={s.miniLabel}>UPI</Text>
+            <Text style={s.miniLabel}>{t('UPI ID', 'UPI ID', 'UPI ID')}</Text>
             <Text style={s.miniVal}>{profile.upiMasked || t('जोड़ना बाकी', 'Not added', 'Pending')}</Text>
             <Text style={s.miniSub}>{t('सत्यापन: मैनुअल', 'Verify: Authorized review', 'Manual verification')}</Text>
           </View>
@@ -105,9 +105,9 @@ export const AssessorPaymentsTab: React.FC<AssessorPaymentsTabProps> = ({
           <Text style={s.noticeTitle}>{t('सत्यापित भुगतान प्रक्रिया', 'Authorized Settlement Only', 'Verified Settlement Only')}</Text>
           <Text style={s.noticeText}>
             {t(
-              'भुगतान केवल OTP से जारी नहीं होते। अधिकृत एडमिन स्वीकृति और बैंक/UTR सत्यापन आवश्यक है। लाइव ऑटो-पेआउट अभी एकीकृत नहीं है।',
-              'Payments are never released via OTP alone. Authorized Admin approval and UTR verification are required. Automated payout integration is pending.',
-              'OTP se payment release nahi hota. Admin approval aur UTR verify zaroori hai. Auto-payout abhi pending hai.'
+              'भुगतान केवल OTP से जारी नहीं होते। अधिकृत एडमिन स्वीकृति और बैंक/UTR सत्यापन के बाद ही सेटलमेंट जारी होता है।',
+              'Payments are never released via OTP alone. Settlements are verified and processed directly after authorized Admin approval and bank/UTR check.',
+              'OTP se payment release nahi hota. Admin approval aur UTR check ke baad hi settlement process hota hai.'
             )}
           </Text>
         </View>
